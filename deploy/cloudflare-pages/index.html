@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="AYTU+ — офлайн ААС-коммуникатор (AAC) сөйлеу мүмкіндігі шектеулі балалар үшін: қазақша, орысша, өзбекше. Piper/MMS TTS, SOS, кесте, AR-карточкалар.">
+<title>AYTU+ — офлайн ААС-коммуникатор</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b8f76'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='15' font-weight='bold' fill='white' text-anchor='middle'%3EA%2B%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="logo" href="#top">AYTU<span class="plus">+</span></a>
+    <div class="nav-right">
+      <div class="langs" role="group" aria-label="Тіл / Язык / Til">
+        <button type="button" data-setlang="kk" aria-pressed="true" aria-label="Қазақша">kk</button>
+        <button type="button" data-setlang="ru" aria-pressed="false" aria-label="Русский">ru</button>
+        <button type="button" data-setlang="uz" aria-pressed="false" aria-label="Oʻzbekcha">uz</button>
+      </div>
+      <a class="btn btn-primary" href="https://aytu-delta.vercel.app" target="_blank" rel="noopener" data-i18n="nav.cta">Қосу</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="hero" id="top">
+  <div class="wrap">
+    <h1 data-i18n="hero.h">Әр балаң дауысын естілсін</h1>
+    <p class="sub" data-i18n="hero.sub">Офлайн жұмыс істейтін ААС-коммуникатор (AAC) — сөйлеу мүмкіндігі шектеулі балалар үшін. Қазақша · орысша · өзбекше. SOS-тақта, көрнекі кесте, отбасы дауысы, QR-карточкалар.</p>
+    <div class="hero-btns">
+      <a class="btn btn-primary big" href="https://aytu-delta.vercel.app" target="_blank" rel="noopener" data-i18n="hero.app">Приложениені ашу</a>
+      <a class="btn btn-ghost big" href="https://github.com/emixor/aytu" target="_blank" rel="noopener" aria-label="GitHub">GitHub</a>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="screens">
+  <div class="wrap">
+    <h2 data-i18n="shots.title">Экрандар</h2>
+    <div class="shots">
+      <figure class="shot">
+        <img src="img/aytu-communicator.png" width="900" height="406" loading="lazy" decoding="async" alt="Коммуникатор экраны — карточкалардан сөйлем құру" data-i18n-alt="shots.alt1">
+        <figcaption data-i18n="shots.cap1">Коммуникатор · 104 таңба</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/aytu-parent.png" width="900" height="406" loading="lazy" decoding="async" alt="Ата-ана панелінің экраны" data-i18n-alt="shots.alt2">
+        <figcaption data-i18n="shots.cap2">Ата-ана панелі</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/aytu-arcards.png" width="900" height="406" loading="lazy" decoding="async" alt="AR-карточка — камера арқылы 3D нысан" data-i18n-alt="shots.alt3">
+        <figcaption data-i18n="shots.cap3">AR-карточкалар</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/aytu-cardplayer.png" width="900" height="563" loading="lazy" decoding="async" alt="Карточка ойнатқышы — отбасы дауысымен" data-i18n-alt="shots.alt4">
+        <figcaption data-i18n="shots.cap4">Карточка ойнатқыш · ана дауысы</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <h2 data-i18n="feat.title">Мүмкіндіктер</h2>
+    <div class="features">
+      <article class="card">
+        <h3 data-i18n="feat1t">Коммуникатор</h3>
+        <p data-i18n="feat1d">104 ARASAAC таңбасы — карточкалардан сөйлем құру.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="feat2t">Жалғау — морфология</h3>
+        <p data-i18n="feat2d">Қазақ жалғауларын автоматты қосатын қозғалтқыш.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="feat3t">Ана дауысы</h3>
+        <p data-i18n="feat3d">Отбасы мүшесінің дауысын жазып, карточкаларды сонымен ойнату.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="feat4t">Кесте</h3>
+        <p data-i18n="feat4d">Көрнекі күн тәртібі — әрекеттерді ретімен көрсету.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="feat5t">SOS + ауырсыну шкаласы</h3>
+        <p data-i18n="feat5d">Жедел көмек тақтасы және ауырсынуды көрсететін визуалды шкала.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="feat6t">Паспорт &amp; eGov</h3>
+        <p data-i18n="feat6d">Баланың төлқұжат деректері және egov.kz қызметтеріне навигатор.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="tts">
+  <div class="wrap">
+    <h2 data-i18n="tts.title">Дауыс синтезі (TTS)</h2>
+    <p class="sub" data-i18n="tts.sub">Дауыс әрқашан қолжетімді: офлайн Piper/MMS нейрондық дауыстары, интернет болғанда cloud резервтері, соңында құрылғы дауыстары.</p>
+
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" data-i18n="tts.th1">Тіл</th>
+            <th scope="col" data-i18n="tts.th2">Дауыстар</th>
+            <th scope="col" data-i18n="tts.th3">Қозғалтқыш</th>
+            <th scope="col" data-i18n="tts.th4">Түрі</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="group"><td colspan="4" data-i18n="tts.g1">Local · offline — интернетсіз</td></tr>
+          <tr>
+            <td>kk</td>
+            <td>ISSAI Issai (high) · Raya — KazakhTTS</td>
+            <td>Piper</td>
+            <td><span class="badge off">offline · 100% тегін</span></td>
+          </tr>
+          <tr>
+            <td>ru</td>
+            <td>Irina · Dmitri · Denis</td>
+            <td>Piper</td>
+            <td><span class="badge off">offline · 100% тегін</span></td>
+          </tr>
+          <tr>
+            <td>uz</td>
+            <td>Meta MMS</td>
+            <td>on-device NN</td>
+            <td><span class="badge off">offline · 100% тегін</span></td>
+          </tr>
+          <tr class="group"><td colspan="4" data-i18n="tts.g2">Cloud · fallback — интернет арқылы</td></tr>
+          <tr>
+            <td>ru · en</td>
+            <td>Cartesia Sonic</td>
+            <td>cloud API</td>
+            <td><span class="badge cloud">cloud · fallback</span></td>
+          </tr>
+          <tr>
+            <td>en</td>
+            <td>DeepGram Aura 2</td>
+            <td>cloud API</td>
+            <td><span class="badge cloud">cloud · fallback</span></td>
+          </tr>
+          <tr>
+            <td>ru · en</td>
+            <td>Google TTS (unofficial)</td>
+            <td>cloud API</td>
+            <td><span class="badge cloud">cloud · fallback</span></td>
+          </tr>
+          <tr class="group"><td colspan="4" data-i18n="tts.g3">Browser — Web Speech</td></tr>
+          <tr>
+            <td>kk · ru · uz · en</td>
+            <td data-i18n="tts.browser">Құрылғы дауыстары</td>
+            <td>Web Speech</td>
+            <td><span class="badge dev">device voices</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="chainh" data-i18n="tts.chainh">Фолбэк тізбегі</h3>
+    <ul class="chains">
+      <li><b>kk:</b> Piper → browser</li>
+      <li><b>ru:</b> Piper → Cartesia → Google → Z-AI</li>
+      <li><b>uz:</b> MMS → browser</li>
+      <li><b>en:</b> DeepGram → Cartesia → Google</li>
+    </ul>
+
+    <div class="demo">
+      <h3 data-i18n="demo.title">Көрсетілім: құрылғы дауыстары (Web Speech)</h3>
+      <label class="sr-only" for="demo-text" data-i18n="demo.title">Көрсетілім: құрылғы дауыстары (Web Speech)</label>
+      <textarea id="demo-text" rows="2">Мен су ішкім келеді. Рахмет!</textarea>
+      <div class="demo-row">
+        <label class="sr-only" for="demo-lang" data-i18n="demo.langLabel">Тілді таңдау</label>
+        <select id="demo-lang">
+          <option value="kk-KZ">kk-KZ · Қазақша</option>
+          <option value="ru-RU">ru-RU · Русский</option>
+          <option value="uz-UZ">uz-UZ · Oʻzbekcha</option>
+        </select>
+        <button type="button" id="demo-speak" class="btn btn-primary" data-i18n="demo.speak" data-i18n-aria="demo.speak">Айту</button>
+      </div>
+      <p id="demo-status" role="status" aria-live="polite"></p>
+      <p class="note" data-i18n="demo.note">Бұл — құрылғының дауыстары (Web Speech). Android-те Google TTS-пен қазақша ең дұрыс естіледі; толық қосымшада нейрондық офлайн дауыстар (Piper, MMS) қосылады.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="links">
+  <div class="wrap">
+    <h2 data-i18n="links.title">Сілтемелер</h2>
+    <ul class="links">
+      <li><a href="https://aytu-delta.vercel.app" target="_blank" rel="noopener" data-i18n="links.app">Приложение · aytu-delta.vercel.app</a></li>
+      <li><a href="https://github.com/emixor/aytu" target="_blank" rel="noopener" aria-label="GitHub — emixor/aytu">GitHub · emixor/aytu</a></li>
+    </ul>
+    <p class="credits">ARASAAC symbols CC BY-NC-SA · ISSAI KazakhTTS voices CC BY 4.0 · rhasspy piper-voices · Meta MMS uz CC-BY-NC 4.0 (demo) · QR deep-links</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <p data-i18n="foot.tag">Дауысты есту — әр баланың құқығы.</p>
+    <p>Qoldau Hackathon 2026 · Emir Bakhtbek</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
