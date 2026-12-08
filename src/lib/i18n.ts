@@ -130,6 +130,120 @@ const kk: Dict = {
   retry: "Қайталау",
   yes: "Иә",
   no: "Жоқ",
+
+  // ---- SOS / emergency board ----
+  sosTitle: "ЖЕДЕЛ КӨМЕК",
+  sosHelp: "МАҒАН КӨМЕК КЕРЕК",
+  sosHurts: "АУЫРЫП ТҰР",
+  sosToilet: "ДАРЕТХАНА КЕРЕК",
+  sosMedicine: "ДӘРІ КЕРЕК",
+  sosLost: "МЕН АДАП ҚАЛДЫМ",
+  sosCallParent: "АТА-АНАМДЫ ШАҚЫРЫҢЫЗ",
+  sosDontUnderstand: "ТҮСІНБЕДІМ",
+  sosScared: "ҚОРҚЫП ТҰРМЫН",
+  sosCantSpeak: "МЕН СӨЙЛЕЙ АЛМАЙМЫН",
+  sosBodyWhere: "Қай жерің ауырады?",
+  sosBodyHead: "Бас",
+  sosBodyTummy: "Іш",
+  sosBodyThroat: "Тамақ",
+  sosBodyEar: "Құлақ",
+  sosBodyTooth: "Тіс",
+  sosBodyBack: "Арқа",
+  sosBodyArm: "Қол",
+  sosBodyLeg: "Аяқ",
+  sosPainLevel: "Қаншалықты ауырады?",
+  sosPain1: "Аздап",
+  sosPain5: "Өте қатты",
+  sosSays: "Айтады",
+
+  // ---- suffix board (Жалғау) ----
+  suffixTitle: "Жалғау (сөзді өзгерту)",
+  suffixHint: "Соңғы сөзге жалғау қосылады: су → суға",
+  suffixApplied: "жалғау қосылды",
+
+  // ---- mixed language (Аралас) ----
+  mixedTitle: "Аралас тіл",
+  mixedHint: "Әр сөз өз тілінде дауысталады",
+
+  // ---- misunderstanding controls ----
+  ctrlNo: "ЖОҚ",
+  ctrlOther: "БАСҚА",
+  ctrlWait: "КҮТЕ ТҰР",
+  replayIn: "Басқа тілде қайта айту",
+
+  // ---- schedule (Кесте) ----
+  scheduleTitle: "Кесте — қазір / кейін",
+  scheduleNow: "ҚАЗІР",
+  scheduleNext: "КЕЙІН",
+  scheduleDone: "Бітті ✓",
+  scheduleAdd: "Қадам қосу",
+  scheduleReset: "Белгілерін өшіру",
+  scheduleClear: "Кестені тазарту",
+  scheduleEmpty: "Қадамдарды қосыңыз — таңертеңгі режим, сабақ, ұйқы",
+  scheduleAllDone: "Барлығы бітті! 🎉",
+
+  // ---- calm corner (Тыныш) ----
+  calmTitle: "ТЫНЫШ",
+  calmBreatheIn: "Дем ал",
+  calmBreatheOut: "Дем шығар",
+  calmBreak: "МАҒАН ДЕМ АЛУ КЕРЕК",
+  calmExit: "Шығу",
+
+  // ---- emotion intensity ----
+  intensityTitle: "Қаншалықты?",
+  intensity1: "Аздап",
+  intensity3: "Орташа",
+  intensity5: "Өте күшті",
+
+  // ---- family voice (Ана дауысы) ----
+  familyVoice: "Ана дауысы",
+  familyVoiceHint: "Жақын адамыңыздың дауысымен жазыңыз — бала таныс дауыста сөйлейді",
+  recordStart: "Жазуды бастау",
+  recordStop: "Аяқтау",
+  recordPlay: "Тыңдау",
+  recordedBy: "Кім жазды",
+  recordings: "Жазбалар",
+  noRecordings: "Жазба жоқ",
+
+  // ---- milestones (Алғашқы 100 сөз) ----
+  milestones: "Алғашқы 100 сөз",
+  milestonesHint: "Баланың алғашқы сөздері — тойламен!",
+  milestoneNext: "Келесі тойлау",
+  wordsSaid: "сөз айтылды",
+
+  // ---- accessibility ----
+  accessibility: "Қолжетімділік",
+  highContrast: "Жоғары контраст",
+  reducedMotion: "Анимацияны азайту",
+  gridDensity: "Тор тығыздығы",
+  gridAuto: "Авто",
+
+  // ---- eGov navigator ----
+  egovTitle: "Мемлекет көмегі",
+  egovSubtitle: "ПМПК, ИПРА, жәрдем ақы — құжаттар мен ресми сілтемелер",
+  egovDocs: "Қажетті құжаттар",
+  egovLinks: "Ресми сілтемелер",
+  egovDisclaimer: "Ақпараттық материал: талаптарды gov.kz сайтында тексеріңіз",
+
+  // ---- listen & find game ----
+  gameTitle: "Тыңда және тап",
+  gameStart: "Ойынды бастау",
+  gameScore: "Ұпай",
+  gameCorrect: "Дұрыс! 🎉",
+  gameWrong: "Тағы байқап көр",
+  gameFinish: "Ойын бітті!",
+  gameHint: "Дауыстап айтылған сөзді табыңыз",
+
+  // ---- passport ----
+  passportTitle: "Қарым-қатынас паспорты",
+  passportHint: "Мектепке, емханаға, полицияға көрсетуге арналған карта",
+  passportHow: "Менмен қалай сөйлесуге болады",
+  passportEmergency: "Жедел байланыс",
+  passportSave: "Сақтау",
+  passportPrint: "Картаны басып шығару",
+  passportSpeaks: "Қарым-қатынас статистикасы",
+  passportWordsUnit: "сөз",
+  passportPhrasesUnit: "фраза",
 };
 
 const ru: Dict = {
@@ -242,6 +356,120 @@ const ru: Dict = {
   retry: "Повторить",
   yes: "Да",
   no: "Нет",
+
+  // ---- SOS / emergency board ----
+  sosTitle: "СРОЧНАЯ ПОМОЩЬ",
+  sosHelp: "МНЕ НУЖНА ПОМОЩЬ",
+  sosHurts: "МНЕ БОЛЬНО",
+  sosToilet: "МНЕ НУЖНО В ТУАЛЕТ",
+  sosMedicine: "НУЖНО ЛЕКАРСТВО",
+  sosLost: "Я ПОТЕРЯЛСЯ",
+  sosCallParent: "ПОЗОВИТЕ МОИХ РОДИТЕЛЕЙ",
+  sosDontUnderstand: "Я НЕ ПОНЯЛ",
+  sosScared: "МНЕ СТРАШНО",
+  sosCantSpeak: "Я НЕ МОГУ ГОВОРИТЬ",
+  sosBodyWhere: "Что у тебя болит?",
+  sosBodyHead: "Голова",
+  sosBodyTummy: "Живот",
+  sosBodyThroat: "Горло",
+  sosBodyEar: "Ухо",
+  sosBodyTooth: "Зуб",
+  sosBodyBack: "Спина",
+  sosBodyArm: "Рука",
+  sosBodyLeg: "Нога",
+  sosPainLevel: "Насколько сильно болит?",
+  sosPain1: "Немного",
+  sosPain5: "Очень сильно",
+  sosSays: "Говорит",
+
+  // ---- suffix board ----
+  suffixTitle: "Окончание (изменить слово)",
+  suffixHint: "Окончание добавляется к последнему слову: су → суға",
+  suffixApplied: "окончание добавлено",
+
+  // ---- mixed language ----
+  mixedTitle: "Смешанный язык",
+  mixedHint: "Каждое слово озвучивается на своём языке",
+
+  // ---- misunderstanding controls ----
+  ctrlNo: "НЕТ",
+  ctrlOther: "ДРУГОЕ",
+  ctrlWait: "ПОДОЖДИТЕ",
+  replayIn: "Повторить на другом языке",
+
+  // ---- schedule ----
+  scheduleTitle: "Режим — сейчас / потом",
+  scheduleNow: "СЕЙЧАС",
+  scheduleNext: "ПОТОМ",
+  scheduleDone: "Готово ✓",
+  scheduleAdd: "Добавить шаг",
+  scheduleReset: "Сбросить отметки",
+  scheduleClear: "Очистить режим",
+  scheduleEmpty: "Добавьте шаги — утренний режим, урок, сон",
+  scheduleAllDone: "Всё готово! 🎉",
+
+  // ---- calm corner ----
+  calmTitle: "ТИШИНА",
+  calmBreatheIn: "Вдох",
+  calmBreatheOut: "Выдох",
+  calmBreak: "МНЕ НУЖНА ПАУЗА",
+  calmExit: "Выход",
+
+  // ---- emotion intensity ----
+  intensityTitle: "Насколько сильно?",
+  intensity1: "Немного",
+  intensity3: "Средне",
+  intensity5: "Очень сильно",
+
+  // ---- family voice ----
+  familyVoice: "Голос мамы",
+  familyVoiceHint: "Запишите близкого человека — ребёнок говорит знакомым голосом",
+  recordStart: "Начать запись",
+  recordStop: "Остановить",
+  recordPlay: "Прослушать",
+  recordedBy: "Кто записал",
+  recordings: "Записи",
+  noRecordings: "Записей нет",
+
+  // ---- milestones ----
+  milestones: "Первые 100 слов",
+  milestonesHint: "Первые слова ребёнка — с празднованием!",
+  milestoneNext: "Следующее событие",
+  wordsSaid: "слов сказано",
+
+  // ---- accessibility ----
+  accessibility: "Доступность",
+  highContrast: "Высокий контраст",
+  reducedMotion: "Меньше анимаций",
+  gridDensity: "Размер сетки",
+  gridAuto: "Авто",
+
+  // ---- eGov navigator ----
+  egovTitle: "Госпомощь",
+  egovSubtitle: "ПМПК, ИПРА, пособия — документы и официальные ссылки",
+  egovDocs: "Необходимые документы",
+  egovLinks: "Официальные ссылки",
+  egovDisclaimer: "Информационный материал: требования уточняйте на gov.kz",
+
+  // ---- listen & find game ----
+  gameTitle: "Слушай и найди",
+  gameStart: "Начать игру",
+  gameScore: "Счёт",
+  gameCorrect: "Правильно! 🎉",
+  gameWrong: "Попробуй ещё",
+  gameFinish: "Игра окончена!",
+  gameHint: "Найдите слово, которое прозвучало",
+
+  // ---- passport ----
+  passportTitle: "Паспорт общения",
+  passportHint: "Карточка для школы, поликлиники, полиции",
+  passportHow: "Как со мной общаться",
+  passportEmergency: "Экстренная связь",
+  passportSave: "Сохранить",
+  passportPrint: "Распечатать карточку",
+  passportSpeaks: "Статистика общения",
+  passportWordsUnit: "слов",
+  passportPhrasesUnit: "фраз",
 };
 
 const uz: Dict = {
@@ -354,6 +582,120 @@ const uz: Dict = {
   retry: "Qayta urinish",
   yes: "Ha",
   no: "Yo'q",
+
+  // ---- SOS / emergency board ----
+  sosTitle: "SHOSHILINCH YORDAM",
+  sosHelp: "MENGA YORDAM KERAK",
+  sosHurts: "MENGA OGRIP TURIBDI",
+  sosToilet: "HOJATXONA KERAK",
+  sosMedicine: "DORI KERAK",
+  sosLost: "MEN ADOB QOLDIM",
+  sosCallParent: "OTA-ONAMNI CHAQIRING",
+  sosDontUnderstand: "TUSHUNMADIM",
+  sosScared: "QORQIP TURIBMAN",
+  sosCantSpeak: "MEN GAPIROLMAYMAN",
+  sosBodyWhere: "Qayering og'riyapti?",
+  sosBodyHead: "Bosh",
+  sosBodyTummy: "Qorin",
+  sosBodyThroat: "Tomoq",
+  sosBodyEar: "Quloq",
+  sosBodyTooth: "Tish",
+  sosBodyBack: "Bel",
+  sosBodyArm: "Qo'l",
+  sosBodyLeg: "Oyoq",
+  sosPainLevel: "Qanchalik og'riyapti?",
+  sosPain1: "Biroz",
+  sosPain5: "Juda kuchli",
+  sosSays: "Aytadi",
+
+  // ---- suffix board ----
+  suffixTitle: "Qo'shimcha (so'zni o'zgartirish)",
+  suffixHint: "Qo'shimcha oxirgi so'zga qo'shiladi",
+  suffixApplied: "qo'shimcha qo'shildi",
+
+  // ---- mixed language ----
+  mixedTitle: "Aralash til",
+  mixedHint: "Har bir so'z o'z tilida ovozlanadi",
+
+  // ---- misunderstanding controls ----
+  ctrlNo: "YO'Q",
+  ctrlOther: "BOSHQA",
+  ctrlWait: "KUTIB TURING",
+  replayIn: "Boshqa tilda qayta aytish",
+
+  // ---- schedule ----
+  scheduleTitle: "Rejim — hozir / keyin",
+  scheduleNow: "HOZIR",
+  scheduleNext: "KEYIN",
+  scheduleDone: "Tugadi ✓",
+  scheduleAdd: "Qadam qo'shish",
+  scheduleReset: "Belgilarni o'chirish",
+  scheduleClear: "Rejimni tozalash",
+  scheduleEmpty: "Qadamlar qo'shing — ertalabki rejim, dars, uyqu",
+  scheduleAllDone: "Hammasi tugadi! 🎉",
+
+  // ---- calm corner ----
+  calmTitle: "TIYNAJLIK",
+  calmBreatheIn: "Nafas ol",
+  calmBreatheOut: "Nafas chiqar",
+  calmBreak: "MENGA DAM OLISH KERAK",
+  calmExit: "Chiqish",
+
+  // ---- emotion intensity ----
+  intensityTitle: "Qanchalik kuchli?",
+  intensity1: "Biroz",
+  intensity3: "O'rtacha",
+  intensity5: "Juda kuchli",
+
+  // ---- family voice ----
+  familyVoice: "Ona ovozi",
+  familyVoiceHint: "Yaqingiz kishining ovozini yozing — bola tanish ovozda gapiradi",
+  recordStart: "Yozishni boshlash",
+  recordStop: "Tugatish",
+  recordPlay: "Tinglash",
+  recordedBy: "Kim yozdi",
+  recordings: "Yozuvlar",
+  noRecordings: "Yozuv yo'q",
+
+  // ---- milestones ----
+  milestones: "Birinchi 100 so'z",
+  milestonesHint: "Bolaning birinchi so'zlari — bayram bilan!",
+  milestoneNext: "Keyingi bayram",
+  wordsSaid: "so'z aytilgan",
+
+  // ---- accessibility ----
+  accessibility: "Qulaylik",
+  highContrast: "Yuqori kontrast",
+  reducedMotion: "Animatsiyani kamaytirish",
+  gridDensity: "To'r zichligi",
+  gridAuto: "Avto",
+
+  // ---- eGov navigator ----
+  egovTitle: "Davlat yordami",
+  egovSubtitle: "PMPC, IPRA, nafaqalar — hujjatlar va rasmiy havolalar",
+  egovDocs: "Kerakli hujjatlar",
+  egovLinks: "Rasmiy havolalar",
+  egovDisclaimer: "Ma'lumot uchun: talablarni gov.kz da tekshiring",
+
+  // ---- listen & find game ----
+  gameTitle: "Tingla va top",
+  gameStart: "O'yinni boshlash",
+  gameScore: "Ball",
+  gameCorrect: "To'g'ri! 🎉",
+  gameWrong: "Yana urinib ko'ring",
+  gameFinish: "O'yin tugadi!",
+  gameHint: "Ovoz bilan aytilgan so'zni toping",
+
+  // ---- passport ----
+  passportTitle: "Muloqot pasporti",
+  passportHint: "Maktab, poliklinika, politsiya uchun karta",
+  passportHow: "Men bilan qanday gaplashish mumkin",
+  passportEmergency: "Tez aloqa",
+  passportSave: "Saqlash",
+  passportPrint: "Kartochkani chop etish",
+  passportSpeaks: "Muloqot statistikasi",
+  passportWordsUnit: "so'z",
+  passportPhrasesUnit: "gap",
 };
 
 const DICTS: Record<Lang, Dict> = { kk, ru, uz };

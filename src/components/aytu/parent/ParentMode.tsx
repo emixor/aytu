@@ -30,6 +30,7 @@ import {
   Camera,
   Copy,
   Heart,
+  HeartHandshake,
   Link2,
   Pencil,
   Plus,
@@ -39,6 +40,11 @@ import {
   UserRound,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { FamilyVoice } from "./FamilyVoice";
+import { MilestoneCard } from "./MilestoneCard";
+import { PassportCard } from "./PassportCard";
+import { A11ySettings } from "./A11ySettings";
+import { EgovGuide } from "./EgovGuide";
 
 /** Lightweight dependency-free bar chart (14-day activity). */
 function ActivityChart({ data }: { data: { date: string; count: number }[] }) {
@@ -124,6 +130,9 @@ export function ParentMode() {
           <TabsTrigger value="vocab" className="gap-1.5 rounded-lg px-3 py-2 text-xs font-bold sm:text-sm">
             <Pencil className="size-4" /> {t(lang, "vocabularyEditor")}
           </TabsTrigger>
+          <TabsTrigger value="family" className="gap-1.5 rounded-lg px-3 py-2 text-xs font-bold sm:text-sm">
+            <HeartHandshake className="size-4" /> {t(lang, "familyVoice")}
+          </TabsTrigger>
           <TabsTrigger value="profile" className="gap-1.5 rounded-lg px-3 py-2 text-xs font-bold sm:text-sm">
             <UserRound className="size-4" /> {t(lang, "profileSettings")}
           </TabsTrigger>
@@ -134,6 +143,15 @@ export function ParentMode() {
         </TabsContent>
         <TabsContent value="vocab">
           <VocabEditor lang={lang} />
+        </TabsContent>
+        <TabsContent value="family">
+          <div className="flex flex-col gap-4">
+            <FamilyVoice lang={lang} />
+            <MilestoneCard total={stats?.total ?? 0} />
+            <PassportCard lang={lang} />
+            <A11ySettings lang={lang} />
+            <EgovGuide lang={lang} />
+          </div>
         </TabsContent>
         <TabsContent value="profile">
           {profileReady ? <ProfilePanel lang={lang} /> : (

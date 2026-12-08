@@ -33,6 +33,16 @@ const updateSchema = z.object({
   speed: z.number().min(0.5).max(1.5).optional(),
   isShared: z.boolean().optional(),
   regenerateShareCode: z.boolean().optional(),
+  // communication passport
+  passportNoteKk: z.string().max(400).nullish(),
+  passportNoteRu: z.string().max(400).nullish(),
+  passportNoteUz: z.string().max(400).nullish(),
+  emergencyContactName: z.string().max(60).nullish(),
+  emergencyContactPhone: z.string().max(30).nullish(),
+  // accessibility preferences
+  highContrast: z.boolean().optional(),
+  reducedMotion: z.boolean().optional(),
+  gridDensity: z.enum(["auto", "3", "4", "5", "6", "8"]).optional(),
 });
 
 export async function PUT(req: NextRequest) {

@@ -123,8 +123,59 @@ model Profile {
   // Sharing: 6-char code for parent↔specialist deep-link
   shareCode   String   @unique @default(cuid())
   isShared    Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  // ---- Communication passport (printable/QR emergency card) ----
+  passportNoteKk     String? // "how I communicate" note
+  passportNoteRu     String?
+  passportNoteUz     String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  // ---- Accessibility preferences ----
+  highContrast  Boolean @default(false)
+  reducedMotion Boolean @default(false)
+  gridDensity   String  @default("auto") // auto | 3 | 4 | 5 | 6 | 8
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------
+// Family voice recordings ("Ана дауысы" — mom's/grandma's voice)
+// ---------------------------------------------------------------
+
+// A parent records a word/phrase with MediaRecorder; the tile then plays the
+// family member's voice instead of synthetic TTS. Stored locally (SQLite).
+model Recording {
+  id         String   @id @default(cuid())
+  // optional: attached to a specific symbol (plays on that tile)
+  symbolId   String?
+  label      String // display name, e.g. "Ана: су"
+  text       String // what is said
+  lang       String   @default("kk")
+  recordedBy String   @default("Ана") // Ана / Әже / Әке / Маман
+  // data:audio/webm;base64,... (small clips only, ~50-200 KB)
+  audio      String
+  durationMs Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([symbolId])
+}
+
+// ---------------------------------------------------------------
+// Visual schedule ("Кесте" — Now/Next board, first-then routines)
+// ---------------------------------------------------------------
+
+model ScheduleStep {
+  id        String   @id @default(cuid())
+  titleKk   String
+  titleRu   String
+  titleUz   String
+  symbolId  String? // optional linked pictogram
+  image     String? // fallback image path (symbol image or emoji)
+  done      Boolean  @default(false)
+  sortOrder Int      @default(0)
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@index([sortOrder])
 }
 
 // ---------------------------------------------------------------

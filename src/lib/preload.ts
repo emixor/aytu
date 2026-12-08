@@ -27,7 +27,7 @@ function pump() {
     lastStart = Date.now();
     // reach into speech.ts preload (fire-and-forget) — we track completion
     // via a tiny settle delay since preload is internally cached.
-    preloadWord(job.text, job.lang, { speed: job.speed });
+    preloadWord(job.text, job.lang, { lang: job.lang, speed: job.speed });
     setTimeout(() => {
       active--;
       pump();

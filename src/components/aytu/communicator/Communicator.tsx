@@ -18,6 +18,12 @@ import {
   Save,
   Star,
   X,
+  Siren,
+  Languages,
+  Sparkles,
+  Wind,
+  Gamepad2,
+  CalendarCheck,
 } from "lucide-react";
 import {
   Dialog,
@@ -28,6 +34,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
+import { SuffixSheet } from "./SuffixSheet";
+import { GameSheet } from "./GameSheet";
+import { ScheduleStrip } from "./ScheduleStrip";
+import { ReplayRow } from "./ReplayRow";
 
 /**
  * Child Mode — the AAC communicator.
@@ -45,8 +55,11 @@ export function Communicator() {
     favorites,
     phrases,
     selected,
+    selectedLangs,
+    mixedMode,
     activeCategory,
     speaking,
+    a11y,
     setActiveCategory,
     addSymbolToPhrase,
     undoPhrase,
@@ -56,9 +69,14 @@ export function Communicator() {
     speakText,
     toggleFavorite,
     saveCurrentPhrase,
+    setMixedMode,
+    setItemLang,
+    openSos,
   } = useAytu();
 
   const gridRef = useRef<HTMLDivElement>(null);
+  const [suffixOpen, setSuffixOpen] = useState(false);
+  const [gameOpen, setGameOpen] = useState(false);
 
   // symbols of active category
   const categorySymbols = useMemo(
@@ -110,6 +128,54 @@ export function Communicator() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-4 sm:py-4">
+      {/* ---------------- tool row: SOS + Жалғау + Аралас + Тыныш + Ойын ---------------- */}
+      <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="tools">
+        <button
+          onClick={openSos}
+          className="aytu-focus flex min-h-[44px] items-center gap-1.5 rounded-xl bg-red-600 px-3 text-xs font-black text-white shadow-md transition active:scale-95 hover:bg-red-700 sm:text-sm"
+          aria-label={t(lang, "sosTitle")}
+        >
+          <Siren className="size-4" aria-hidden /> SOS
+        </button>
+        <button
+          onClick={() => setSuffixOpen(true)}
+          className="aytu-focus flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-primary/40 bg-card px-3 text-xs font-black text-primary transition active:scale-95 hover:bg-primary/10 sm:text-sm"
+          aria-label={t(lang, "suffixTitle")}
+        >
+          <Sparkles className="size-4" aria-hidden /> {t(lang, "suffixTitle")}
+        </button>
+        <button
+          onClick={() => setMixedMode(!mixedMode)}
+          aria-pressed={mixedMode}
+          className={cn(
+            "aytu-focus flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 px-3 text-xs font-black transition active:scale-95 sm:text-sm",
+            mixedMode
+              ? "border-violet-500 bg-violet-500 text-white shadow-md"
+              : "border-violet-400/60 bg-card text-violet-600 hover:bg-violet-50"
+          )}
+          aria-label={t(lang, "mixedTitle")}
+        >
+          <Languages className="size-4" aria-hidden /> {t(lang, "mixedTitle")}
+        </button>
+        <button
+          onClick={() => window.dispatchEvent(new Event("aytu:open-calm"))}
+          className="aytu-focus flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-sky-400/60 bg-card px-3 text-xs font-black text-sky-600 transition active:scale-95 hover:bg-sky-50 sm:text-sm"
+          aria-label={t(lang, "calmTitle")}
+        >
+          <Wind className="size-4" aria-hidden /> {t(lang, "calmTitle")}
+        </button>
+        <button
+          onClick={() => setGameOpen(true)}
+          className="aytu-focus flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-emerald-400/60 bg-card px-3 text-xs font-black text-emerald-600 transition active:scale-95 hover:bg-emerald-50 sm:text-sm"
+          aria-label={t(lang, "gameTitle")}
+        >
+          <Gamepad2 className="size-4" aria-hidden /> {t(lang, "gameTitle")}
+        </button>
+      </div>
+
+      {/* ---------------- schedule strip (Кесте) ---------------- */}
+      <ScheduleStrip />
+
       {/* ---------------- phrase bar ---------------- */}
       <section
         aria-label="Фраза / Phrase"
@@ -129,6 +195,7 @@ export function Communicator() {
             ) : (
               selected.map((s, i) => {
                 const cat = CATEGORY_MAP[s.category as CategoryKey];
+                const itemLang = selectedLangs[i] ?? lang;
                 return (
                   <div
                     key={`${s.id}-${i}`}
@@ -136,10 +203,19 @@ export function Communicator() {
                     className="relative flex size-14 shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border-2 bg-white shadow-sm sm:size-16"
                     style={{ borderColor: cat?.color ?? "#ccc" }}
                   >
-                    { }
+                    {mixedMode && (
+                      <button
+                        onClick={() => setItemLang(i, itemLang === "kk" ? "ru" : itemLang === "ru" ? "uz" : "kk")}
+                        className="absolute left-0.5 top-0.5 z-10 rounded bg-violet-600 px-1 text-[8px] font-black text-white"
+                        aria-label={`${t(lang, "mixedTitle")}: ${itemLang}`}
+                        title={`${t(lang, "mixedTitle")} → ${itemLang}`}
+                      >
+                        {itemLang.toUpperCase()}
+                      </button>
+                    )}
                     <img src={s.image} alt={labelOf(s, lang)} className="size-9 object-contain sm:size-10" />
                     <span className="w-full truncate bg-white/90 px-0.5 text-center text-[9px] font-bold leading-tight">
-                      {labelOf(s, lang)}
+                      {labelOf(s, itemLang)}
                     </span>
                   </div>
                 );
@@ -190,6 +266,9 @@ export function Communicator() {
         {/* save phrase */}
         {selected.length >= 2 && <SavePhraseButton lang={lang} onSave={saveCurrentPhrase} />}
       </section>
+
+      {/* ---------------- misunderstanding controls + listener replay ---------------- */}
+      <ReplayRow />
 
       {/* ---------------- favorites row ---------------- */}
       {favSymbols.length > 0 && (
@@ -260,7 +339,17 @@ export function Communicator() {
         aria-label={CATEGORY_MAP[activeCategory as CategoryKey]?.labelRu ?? "symbols"}
         className="aytu-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl"
       >
-        <div className="grid grid-cols-3 gap-2 pb-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+        <div
+          className={cn(
+            "grid gap-2 pb-2",
+            a11y.gridDensity === "3" && "grid-cols-3",
+            a11y.gridDensity === "4" && "grid-cols-4",
+            a11y.gridDensity === "5" && "grid-cols-5",
+            a11y.gridDensity === "6" && "grid-cols-4 sm:grid-cols-6",
+            a11y.gridDensity === "8" && "grid-cols-6 sm:grid-cols-8",
+            a11y.gridDensity === "auto" && "grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7"
+          )}
+        >
           {categorySymbols.map((s) => (
             <SymbolTile key={s.id} symbol={s} lang={lang} onTap={onTileTap} onLongPress={onTileLongPress} />
           ))}
@@ -277,6 +366,10 @@ export function Communicator() {
         <KeyboardSheet lang={lang} onSpeak={speakText} />
         {customPhrases.length > 0 && <MyPhrasesSheet lang={lang} phrases={customPhrases} onSpeak={speakText} />}
       </div>
+
+      {/* sheets */}
+      <SuffixSheet open={suffixOpen} onOpenChange={setSuffixOpen} />
+      <GameSheet open={gameOpen} onOpenChange={setGameOpen} />
     </div>
   );
 }

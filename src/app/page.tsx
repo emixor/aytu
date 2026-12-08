@@ -6,8 +6,12 @@ import { useAytu } from "@/lib/store";
 import { Header } from "@/components/aytu/Header";
 import { Footer, TabNav, DesktopTabs } from "@/components/aytu/Chrome";
 import { Communicator } from "@/components/aytu/communicator/Communicator";
+import { SosBoard } from "@/components/aytu/communicator/SosBoard";
+import { CalmCorner } from "@/components/aytu/communicator/CalmCorner";
+import { Celebration } from "@/components/aytu/Celebration";
 import { CardPlayer } from "@/components/aytu/CardPlayer";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { Lang } from "@/lib/types";
 
 // Heavy tabs load lazily (recharts / qrcode / dialogs) — keeps the first
@@ -48,7 +52,7 @@ function TabSkeleton() {
  * Deep links: ?card=..&say=..&lang=.. (AR card scan), ?share=CODE (specialist).
  */
 export default function Home() {
-  const { tab, loading, loadedAt, load, openCardPlayer } = useAytu();
+  const { tab, loading, loadedAt, load, openCardPlayer, a11y } = useAytu();
 
   useEffect(() => {
     load();
@@ -76,7 +80,13 @@ export default function Home() {
   }, [loadedAt, openCardPlayer]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div
+      className={cn(
+        "flex min-h-screen flex-col bg-background",
+        a11y.highContrast && "aytu-hc",
+        a11y.reducedMotion && "aytu-rm"
+      )}
+    >
       <Header />
       <DesktopTabs />
 
@@ -108,6 +118,9 @@ export default function Home() {
       <Footer />
       <TabNav />
       <CardPlayer />
+      <SosBoard />
+      <CalmCorner />
+      <Celebration />
     </div>
   );
 }
