@@ -1,0 +1,64 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { z } from "zod";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/profile — the child profile (single-profile MVP)
+ * PUT /api/profile — update settings (name, avatar, language, voice, speed)
+ */
+
+async function getOrCreateProfile() {
+  let profile = await db.profile.findFirst();
+  if (!profile) {
+    profile = await db.profile.create({
+      data: { childName: "Айсұлу", avatar: "🧒", language: "kk", shareCode: makeShareCode() },
+    });
+  }
+  return profile;
+}
+
+export async function GET() {
+  const profile = await getOrCreateProfile();
+  return NextResponse.json({ ok: true, profile });
+}
+
+const updateSchema = z.object({
+  childName: z.string().min(1).max(40).optional(),
+  avatar: z.string().min(1).max(8).optional(),
+  language: z.enum(["kk", "ru", "uz"]).optional(),
+  voiceEngine: z.enum(["auto", "local", "browser", "cloud"]).optional(),
+  voiceId: z.string().max(64).optional(),
+  speed: z.number().min(0.5).max(1.5).optional(),
+  isShared: z.boolean().optional(),
+  regenerateShareCode: z.boolean().optional(),
+});
+
+export async function PUT(req: NextRequest) {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "invalid JSON" }, { status: 400 });
+  }
+  const parsed = updateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ ok: false, error: "validation failed" }, { status: 400 });
+  }
+  const profile = await getOrCreateProfile();
+  const data = { ...parsed.data };
+  delete (data as Record<string, unknown>).regenerateShareCode;
+  if (parsed.data.regenerateShareCode) {
+    (data as Record<string, unknown>).shareCode = makeShareCode();
+  }
+  const updated = await db.profile.update({ where: { id: profile.id }, data });
+  return NextResponse.json({ ok: true, profile: updated });
+}
+
+function makeShareCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let s = "";
+  for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  return s;
+}

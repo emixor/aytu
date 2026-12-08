@@ -1,8 +1,5 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+// AYTU+ — Trilingual AAC communicator (Kazakh / Russian / Uzbek)
+// Prisma schema — local-first child data (SQLite)
 
 generator client {
   provider = "prisma-client-js"
@@ -13,20 +10,130 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
+// ---------------------------------------------------------------
+// Vocabulary
+// ---------------------------------------------------------------
+
+// A communication symbol (pictogram). Built-in symbols are seeded from
+// ARASAAC (CC BY-NC-ND) plus AYTU-original Kazakh-culture symbols.
+// Parents/specialists can add custom symbols (photos from the camera).
+model Symbol {
   id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
+  // Category key: core, food, actions, emotions, family, people, places,
+  // questions, body, time, social, nature, things
+  category  String
+  // Display labels per language
+  labelKk   String
+  labelRu   String
+  labelUz   String
+  // Spoken forms (may differ from label for correct phrase grammar)
+  speakKk   String
+  speakRu   String
+  speakUz   String
+  // Image: /symbols/xxx.png path or data: URL for custom uploads
+  image     String
+  // ARASAAC pictogram id (null for custom symbols)
+  arasaacId Int?
+  isCustom  Boolean  @default(false)
+  isQuick   Boolean  @default(false) // shown in quick phrases
+  sortOrder Int      @default(100)
+  active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  favorites  Favorite[]
+  usageEvents UsageEvent[]
+
+  @@index([category, sortOrder])
+  @@index([isCustom])
 }
 
-model Post {
+// ---------------------------------------------------------------
+// Phrases
+// ---------------------------------------------------------------
+
+// A saved phrase (sequence of symbol ids or free text) that can be
+// replayed with one tap. Quick phrases are shown on the communicator.
+model Phrase {
+  id         String   @id @default(cuid())
+  name       String
+  // JSON array of symbol ids, in selection order
+  symbolIds  String   @default("[]")
+  // Free-text fallback (keyboard mode)
+  textKk     String?
+  textRu     String?
+  textUz     String?
+  usageCount Int      @default(0)
+  isQuick    Boolean  @default(false)
+  sortOrder  Int      @default(100)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isQuick, sortOrder])
+}
+
+// ---------------------------------------------------------------
+// Usage tracking (communication analytics for parents/specialists)
+// ---------------------------------------------------------------
+
+model UsageEvent {
   id        String   @id @default(cuid())
-  title     String
-  content   String?
-  published Boolean  @default(false)
-  authorId  String
+  // word | phrase | quick_phrase | ar_card | keyboard
+  type      String
+  symbolId  String?
+  symbol    Symbol?  @relation(fields: [symbolId], references: [id], onDelete: SetNull)
+  // Spoken text of the event
+  text      String?
+  lang      String   @default("kk")
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([type])
+  @@index([symbolId])
+}
+
+// ---------------------------------------------------------------
+// Favorites (per profile)
+// ---------------------------------------------------------------
+
+model Favorite {
+  id        String   @id @default(cuid())
+  symbolId  String
+  symbol    Symbol   @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+  sortOrder Int      @default(100)
+  createdAt DateTime @default(now())
+
+  @@unique([symbolId])
+}
+
+// ---------------------------------------------------------------
+// Child profile (single-profile MVP, shareable via code)
+// ---------------------------------------------------------------
+
+model Profile {
+  id          String   @id @default(cuid())
+  childName   String   @default("Aisulu")
+  // avatar emoji or image path
+  avatar      String   @default("🧒")
+  language    String   @default("kk") // kk | ru | uz
+  // TTS settings
+  voiceEngine String   @default("auto") // auto | piper | browser | cloud
+  voiceId     String   @default("")
+  speed       Float    @default(1.0) // 0.5 - 1.5
+  // Sharing: 6-char code for parent↔specialist deep-link
+  shareCode   String   @unique @default(cuid())
+  isShared    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------
+// TTS audio cache registry (server side hash table)
+// ---------------------------------------------------------------
+
+model AudioCache {
+  key       String   @id // sha256(text|voice|speed|lang)
+  path      String
+  bytes     Int
+  createdAt DateTime @default(now())
 }

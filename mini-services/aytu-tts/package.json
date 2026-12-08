@@ -1,0 +1,10 @@
+{
+  "name": "aytu-tts",
+  "version": "1.0.0",
+  "description": "AYTU+ local TTS service (Piper Kazakh/Russian + MMS Uzbek) on port 3031",
+  "private": true,
+  "scripts": {
+    "dev": "bun --hot index.ts",
+    "start": "bun index.ts"
+  }
+}
