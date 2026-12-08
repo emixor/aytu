@@ -409,7 +409,8 @@ describe("TTS mini-service (:3031) direct", () => {
     expect(health.ok).toBe(true);
     expect(health.piper).toBe(true);
     const voices = await (await fetch(`${TTS}/api/voices`)).json();
-    expect(Object.keys(voices.voices).length).toBe(4);
+    // 4 original (kk-issai, ru-irina, ru-denis, uz-mms) + kk-raya + ru-dmitri
+    expect(Object.keys(voices.voices).length).toBe(6);
   });
 
   test("synthesis is cached (second call much faster)", async () => {

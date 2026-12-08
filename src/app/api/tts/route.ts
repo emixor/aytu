@@ -3,11 +3,16 @@ import { synthesize } from "@/lib/tts-server";
 
 export const dynamic = "force-dynamic";
 
+/** Accepted engine values (validated; anything else → 400). */
+const ENGINES = ["auto", "local", "cloud", "cartesia", "deepgram", "gtranslate"] as const;
+type EngineValue = (typeof ENGINES)[number];
+
 /**
  * POST /api/tts
  * Body: { text, lang?, voice?, speed?, engine? } -> audio/wav
  *
- * Engine chain: local piper/mms (default) -> cloud (z-ai) fallback in auto mode.
+ * Engine chain: local piper/mms (default) -> cloud providers (cartesia /
+ * deepgram / gtranslate) -> cloud (z-ai) fallback in auto mode.
  * Responses are immutable-cacheable: identical (text|voice|speed) returns the
  * same audio, so the browser can reuse without a roundtrip (ETag aware).
  */
@@ -30,10 +35,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "text is required" }, { status: 400 });
   }
 
-  const engine = (body.engine === "local" || body.engine === "cloud" ? body.engine : "auto") as
-    | "auto"
-    | "local"
-    | "cloud";
+  if (body.engine !== undefined && !(ENGINES as readonly string[]).includes(body.engine)) {
+    return NextResponse.json({ ok: false, error: "unknown engine" }, { status: 400 });
+  }
+  const engine = (body.engine === undefined ? "auto" : body.engine) as EngineValue;
 
   const result = await synthesize({
     text,

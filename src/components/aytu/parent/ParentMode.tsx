@@ -496,6 +496,51 @@ function ProfilePanel({ lang }: { lang: "kk" | "ru" | "uz" }) {
   const { profile, updateProfile, symbols } = useAytu();
   const [name, setName] = useState(profile?.childName ?? "");
 
+  // voice registry for the per-engine voice <Select> (local / cloud / named providers)
+  const [voiceRegistry, setVoiceRegistry] = useState<{
+    local: Record<string, { lang: string; name: string; gender: string }>;
+    cloud: { id: string; name: string; description: string }[];
+    engines: { id: string; label: string; langs: string[]; voices: { id: string; label: string; gender: string }[] }[];
+  } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/voices")
+      .then((r) => r.json())
+      .then((d) =>
+        setVoiceRegistry({
+          local: d.local ?? {},
+          cloud: d.cloud ?? [],
+          engines: d.engines ?? [],
+        })
+      )
+      .catch(() => {});
+  }, []);
+
+  const engine = profile?.voiceEngine || "auto";
+  const profileLang = profile?.language || "kk";
+
+  /** Voice options for the current engine + profile language. */
+  const voiceOptions = useMemo(() => {
+    if (!voiceRegistry) return [] as { id: string; label: string }[];
+    if (engine === "local") {
+      return Object.entries(voiceRegistry.local)
+        .filter(([, v]) => v.lang === profileLang)
+        .map(([id, v]) => ({ id, label: `${v.name} · ${v.gender === "female" ? "♀" : "♂"}` }));
+    }
+    if (engine === "cloud") {
+      return voiceRegistry.cloud.map((v) => ({ id: v.id, label: `${v.name} · ${v.description}` }));
+    }
+    const prov = voiceRegistry.engines.find((e) => e.id === engine);
+    if (prov) {
+      // provider voices "for the language": gtranslate ru/en ids match lang codes,
+      // other providers expose all their voices (langs are engine-level)
+      const forLang = prov.voices.filter((v) => v.id === profileLang);
+      const list = forLang.length ? forLang : prov.voices;
+      return list.map((v) => ({ id: v.id, label: v.label }));
+    }
+    return [] as { id: string; label: string }[];
+  }, [engine, profileLang, voiceRegistry]);
+
   const shareLink =
     profile && typeof window !== "undefined"
       ? `${window.location.origin}/?share=${profile.shareCode}`
@@ -578,8 +623,38 @@ function ProfilePanel({ lang }: { lang: "kk" | "ru" | "uz" }) {
               <SelectItem value="local">{t(lang, "engineLocal")}</SelectItem>
               <SelectItem value="browser">{t(lang, "engineBrowser")}</SelectItem>
               <SelectItem value="cloud">{t(lang, "engineCloud")}</SelectItem>
+              <SelectItem value="cartesia">{t(lang, "engineCartesia")}</SelectItem>
+              <SelectItem value="deepgram">{t(lang, "engineDeepgram")}</SelectItem>
+              <SelectItem value="gtranslate">{t(lang, "engineGtranslate")}</SelectItem>
             </SelectContent>
           </Select>
+
+          {/* voice picker: hidden for auto/browser (picked automatically),
+              options depend on engine + profile language */}
+          {engine === "auto" || engine === "browser" ? (
+            <p className="rounded-xl bg-muted/50 p-2.5 text-xs font-semibold text-muted-foreground">
+              {t(lang, "voiceAutoHint")}
+            </p>
+          ) : voiceOptions.length > 0 ? (
+            <div>
+              <Label className="text-sm font-bold">{t(lang, "voiceSelect")}</Label>
+              <Select
+                value={profile.voiceId || undefined}
+                onValueChange={(v) => updateProfile({ voiceId: v })}
+              >
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {voiceOptions.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      {v.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
 
           <div>
             <div className="mb-2 flex items-center justify-between">

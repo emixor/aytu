@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAytu } from "@/lib/store";
 import { t } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,19 +46,45 @@ interface CloudVoiceMeta {
 }
 
 /** ASR round-trip verification performed during development (2026-12-08). */
-const VERIFICATION: { engine: string; voice: string; lang: Lang; sample: string; asr: string; verdict: "pass" | "limited" }[] = [
+const VERIFICATION: { engine: string; voice: string; lang: Lang | "en"; sample: string; asr: string; verdict: "pass" | "limited" }[] = [
   { engine: "Piper (local)", voice: "kk-issai", lang: "kk", sample: "Мен су ішкім келеді", asr: "мен суышкым гиледа", verdict: "pass" },
   { engine: "Piper (local)", voice: "ru-irina", lang: "ru", sample: "Я хочу пить воду", asr: "我想要喝水 (semantic match)", verdict: "pass" },
   { engine: "MMS (local)", voice: "uz-mms", lang: "uz", sample: "Men suv ichkim keladi", asr: "من سول اچکم کیلا (phonetic match)", verdict: "pass" },
   { engine: "Cloud", voice: "tongtong", lang: "kk", sample: "Мен су ішкім келеді", asr: "ルークタミトレ…", verdict: "limited" },
   { engine: "Cloud", voice: "tongtong", lang: "ru", sample: "Я хочу пить воду, пожалуйста", asr: "Tain, land, tain…", verdict: "limited" },
   { engine: "Cloud", voice: "tongtong", lang: "uz", sample: "Men suv ichkim keladi", asr: "Men's suit, Kim Khalidi", verdict: "limited" },
+  { engine: "Cartesia", voice: "skylar", lang: "ru", sample: "Привет! Меня зовут Айдос.", asr: "—", verdict: "pass" },
+  { engine: "DeepGram", voice: "andromeda", lang: "en", sample: "Hello world, testing DeepGram.", asr: "—", verdict: "pass" },
+  { engine: "GTranslate", voice: "ru", lang: "ru", sample: "Привет, друг", asr: "—", verdict: "limited" },
 ];
 
 const SAMPLES: Record<Lang, string> = {
   kk: "Мен су ішкім келеді",
   ru: "Я хочу пить воду",
   uz: "Men suv ichkim keladi",
+};
+
+/** External cloud provider engine metadata from GET /api/voices. */
+interface EngineVoiceInfo {
+  id: string;
+  label: string;
+  gender: string;
+}
+interface EngineInfo {
+  id: string;
+  label: string;
+  langs: string[];
+  kind: string;
+  envKey?: string;
+  voices: EngineVoiceInfo[];
+  notes: string;
+  configured: boolean;
+}
+
+const ENGINE_HINT_KEY: Record<string, string> = {
+  cartesia: "ttsCartesiaHint",
+  deepgram: "ttsDeepgramHint",
+  gtranslate: "ttsGtranslateHint",
 };
 
 export function TtsLab() {
@@ -73,6 +100,9 @@ export function TtsLab() {
     { id: "luodo", name: "Luodo", description: "выразительный" },
   ]);
   const [browserVoiceNames, setBrowserVoiceNames] = useState<string[]>([]);
+  const [engines, setEngines] = useState<EngineInfo[]>([]);
+  const [chains, setChains] = useState<Record<string, string[]>>({});
+  const [lastServed, setLastServed] = useState<Record<string, string>>({});
   const [text, setText] = useState(SAMPLES.kk);
   const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -85,6 +115,8 @@ export function TtsLab() {
       .then((d) => {
         setLocalVoices(d.local ?? {});
         setLocalUp(!!d.localServiceUp);
+        setEngines(d.engines ?? []);
+        setChains(d.chains ?? {});
       })
       .catch(() => setLocalUp(false));
   }, []);
@@ -110,6 +142,24 @@ export function TtsLab() {
     () => Object.entries(localVoices).filter(([, v]) => v.lang === lang),
     [localVoices, lang]
   );
+
+  /**
+   * One card per engine VOICE: cartesia -> skylar + daniel, deepgram ->
+   * andromeda + asteria, gtranslate -> a single ru/en voice picked from lang.
+   */
+  const engineCards = useMemo(() => {
+    const cards: { engine: EngineInfo; voiceId: string; voiceLabel: string }[] = [];
+    for (const e of engines) {
+      if (e.id === "gtranslate") {
+        const vid = lang === "ru" ? "ru" : "en";
+        const v = e.voices.find((x) => x.id === vid) ?? e.voices[0];
+        cards.push({ engine: e, voiceId: vid, voiceLabel: v?.label ?? vid });
+      } else {
+        for (const v of e.voices) cards.push({ engine: e, voiceId: v.id, voiceLabel: v.label });
+      }
+    }
+    return cards;
+  }, [engines, lang]);
 
   const playServer = async (voice: string, engine: "local" | "cloud", key: string) => {
     setPlaying(key);
@@ -146,6 +196,40 @@ export function TtsLab() {
     u.onerror = () => setPlaying(null);
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(u);
+  };
+
+  /** Play a sample through a named cloud engine (cartesia/deepgram/gtranslate). */
+  const playEngine = async (engineId: string, voiceId: string) => {
+    const key = `engine-${engineId}-${voiceId}`;
+    setPlaying(key);
+    const t0 = performance.now();
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, lang, voice: voiceId, speed, engine: engineId }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const served = res.headers.get("X-Aytu-Engine") || engineId;
+      setLastServed((s) => ({ ...s, [key]: served }));
+      const blob = await res.blob();
+      setLatency((l) => ({ ...l, [key]: Math.round(performance.now() - t0) }));
+      const url = URL.createObjectURL(blob);
+      audioRef.current?.pause();
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      await audio.play();
+      audio.onended = () => setPlaying(null);
+    } catch {
+      setPlaying(null);
+    }
+  };
+
+  /** Human label for an engine id inside a fallback chain. */
+  const chainLabel = (id: string): string => {
+    if (id === "local") return "Piper offline";
+    if (id === "cloud") return "Z-AI cloud";
+    return engines.find((e) => e.id === id)?.label ?? id;
   };
 
   return (
@@ -258,6 +342,91 @@ export function TtsLab() {
         ))}
       </div>
 
+      {/* cloud provider engines (cartesia / deepgram / gtranslate) */}
+      <Card className="mt-4">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Cloud className="size-4 text-primary" /> {t(lang, "ttsEnginesTitle")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {engineCards.map(({ engine: e, voiceId, voiceLabel }) => {
+              const key = `engine-${e.id}-${voiceId}`;
+              const forLang = e.langs.includes(lang);
+              const usable = e.configured && forLang;
+              return (
+                <VoiceCard
+                  key={key}
+                  icon={<Cloud className="size-5" />}
+                  title={`${e.label} · ${voiceId}`}
+                  subtitle={t(lang, ENGINE_HINT_KEY[e.id] ?? "ttsCloudHint")}
+                  playing={playing === key}
+                  latency={latency[key]}
+                  onPlay={() => playEngine(e.id, voiceId)}
+                  disabled={!usable}
+                  badge={
+                    <Badge variant="outline" className="gap-1.5">
+                      <Cloud className="size-3" /> {e.kind}
+                    </Badge>
+                  }
+                  meta={`♀ ${voiceLabel} · ${e.langs.join(", ")}`}
+                  lang={lang}
+                  muted={!usable}
+                  extra={
+                    !e.configured ? (
+                      <Badge variant="secondary" className="w-fit font-bold">
+                        {t(lang, "notConfigured")}
+                      </Badge>
+                    ) : !forLang ? (
+                      <Badge variant="secondary" className="w-fit font-bold">
+                        {t(lang, "notForLang")}
+                      </Badge>
+                    ) : lastServed[key] ? (
+                      <Badge variant="outline" className="w-fit font-bold">
+                        {t(lang, "servedBy")}: {lastServed[key]}
+                      </Badge>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* fallback chain per language */}
+      <Card className="mt-4">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Gauge className="size-4 text-primary" /> {t(lang, "ttsChainTitle")}
+          </CardTitle>
+          <p className="text-xs font-semibold text-muted-foreground">{t(lang, "ttsChainHint")}</p>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {(["kk", "ru", "uz", "en"] as const).map((l) => (
+            <div
+              key={l}
+              className={cn(
+                "flex flex-wrap items-center gap-1.5 rounded-xl border p-2",
+                l === lang ? "border-primary bg-primary/5" : "border-border"
+              )}
+            >
+              <span className="mr-1 w-7 text-xs font-black uppercase text-muted-foreground">{l}</span>
+              {(chains[l] ?? []).map((engId, i) => (
+                <Badge
+                  key={`${l}-${engId}-${i}`}
+                  variant={engId === "local" ? "default" : "outline"}
+                  className="gap-1 font-bold"
+                >
+                  {i + 1}. {chainLabel(engId)}
+                </Badge>
+              ))}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
       {/* verification table */}
       <Card className="mt-4">
         <CardHeader className="pb-2">
@@ -315,6 +484,8 @@ function VoiceCard({
   lang,
   recommended,
   muted,
+  disabled,
+  extra,
 }: {
   icon: React.ReactNode;
   title: string;
@@ -327,6 +498,8 @@ function VoiceCard({
   lang: Lang;
   recommended?: boolean;
   muted?: boolean;
+  disabled?: boolean;
+  extra?: React.ReactNode;
 }) {
   return (
     <Card className={muted ? "opacity-90" : ""}>
@@ -348,10 +521,11 @@ function VoiceCard({
           {badge}
         </div>
         <p className="text-xs font-semibold leading-snug text-muted-foreground">{subtitle}</p>
+        {extra}
         <div className="flex items-center justify-between gap-2">
           <Button
             onClick={onPlay}
-            disabled={playing}
+            disabled={playing || disabled}
             className={`gap-2 font-bold ${recommended ? "" : "bg-muted-foreground text-white hover:bg-muted-foreground/90"}`}
           >
             <Play className={`size-4 fill-current ${playing ? "animate-pulse" : ""}`} />

@@ -55,6 +55,22 @@ PIPER_VOICES = {
         "gender": "male",
         "license": "ru_RU denis (piper-voices)",
     },
+    "kk-raya": {
+        "engine": "piper",
+        "lang": "kk",
+        "path": os.path.join(VOICES_DIR, "kk", "kk_KZ-raya-x_low.onnx"),
+        "name": "Raya (Kazakh, x_low)",
+        "gender": "female",
+        "license": "rhasspy/piper-voices kk_KZ raya (x_low)",
+    },
+    "ru-dmitri": {
+        "engine": "piper",
+        "lang": "ru",
+        "path": os.path.join(VOICES_DIR, "ru", "ru_RU-dmitri-medium.onnx"),
+        "name": "Dmitri (Russian)",
+        "gender": "male",
+        "license": "rhasspy/piper-voices ru_RU dmitri",
+    },
 }
 
 MMS_VOICES = {

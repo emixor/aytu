@@ -132,16 +132,80 @@ bun test tests/tts.test.ts              # 48 — TTS: 4 голоса × 5 ско
                                         #      RMS-энергия, кэш, ETag, фонемы әғқңөұүһі
 bun test tests/tts-asr-roundtrip.test.ts # 10 — ASR round-trip: kk фонетика (sim 0.33–0.82),
                                         #      ru семантика (кит. перевод), uz разборчивость
+bun test tests/tts-engines.test.ts      # 16 — cartesia/deepgram/gtranslate: форматы WAV/MP3,
+                                        #      маршрутизация голосов, фолбэки, ETag, цепочки
 bash tests/e2e-personas.sh              # 23 — 7 персон аудитории
 bash tests/e2e-new-features.sh          # 58 — SOS, Жалғау, Аралас, Кесте, Тыныш, игра,
                                         #      кабинет, eGov, a11y, RU-локаль, QC 390/1440px
+bash tests/e2e-tts-engines.sh           # 17 — движки в TTS Lab, чип served-by, селектор
+                                        #      движка в профиле, kk-фолбэк на локальный
 ```
 
-**Итого 226 проверок.** TTS-подход: синтез → проверка заголовка WAV/частоты/длительности → RMS-энергия (не тишина!) → длительность растёт при замедлении → обратное распознавание ASR с нечётким сравнением. ASR честно документирует ограничения: казахский возвращается латинской фонетикой или кириллицей, русский — переводом на китайский, узбекского языка в ASR нет (проверяется разборчивость).
+**Итого 259 проверок** (151 юнит/API + 10 ASR round-trip + 98 E2E). TTS-подход: синтез → проверка заголовка WAV/частоты/длительности → RMS-энергия (не тишина!) → длительность растёт при замедлении → обратное распознавание ASR с нечётким сравнением. ASR честно документирует ограничения: казахский возвращается латинской фонетикой или кириллицей, русский — переводом на китайский, узбекского языка в ASR нет (проверяется разборчивость).
 
 E2E-персоны: неговорящий ребёнок (kk), русскоязычный ребёнок, узбекскоязычная семья, мама (дашборд + фото-символ + шаринг), логопед (переход по коду), бабушка (скан AR-карточки), доступность (тёмная тема, мобильный вид, закреплённый футер) + новые потоки: SOS-скорая помощь, морфология, смешанный язык, расписание, сенсорный уголок, игра, навигатор госуслуг, переключение контраста.
 
 Подробности — в [download/qc/QC-REPORT.md](download/qc/QC-REPORT.md).
+
+## Деплой / Deployment
+
+### Ссылки / Live
+
+<!-- TODO: fill after deploy -->
+- **Production (Vercel):** `https://aytu-<placeholder>.vercel.app` <!-- TODO: fill after deploy -->
+- **Landing (Cloudflare Pages):** `https://aytu.pages.dev` (placeholder) <!-- TODO: fill after deploy -->
+- **Source:** `https://github.com/emixor/aytu`
+
+### Локальная разработка
+
+**Требования:** Bun 1.2+, Python 3.12 (venv + `pip install piper-tts onnxruntime`).
+
+```bash
+bun install
+cp .env.example .env        # вписать ключи (CARTESIA_API_KEY, DEEPGRAM_API_KEY)
+bunx prisma db push
+bun run dev                 # Next.js — http://localhost:3000
+
+cd mini-services/aytu-tts && bun run dev   # TTS mini-сервис — http://localhost:3031
+
+bun scripts/seed.ts         # сид символов и быстрых фраз
+```
+
+Голоса догружаются автоматически: модели с HuggingFace перечислены в путях
+`mini-services/aytu-tts/worker.py` — `kk_KZ-issai-high`, `kk_KZ-raya-x_low` → `voices/kk/`,
+`ru_RU-irina` / `ru_RU-dmitri` / `ru_RU-denis` → `voices/ru/`, MMS `uzb` (кириллица) → `voices/uz/`,
+плюс конфиги `*.onnx.json` (для MMS — `tokens.txt`).
+
+### Деплой на Vercel
+
+```bash
+vercel --prod
+```
+
+Env-переменные: `DATABASE_URL=file:/tmp/aytu.db` (рантайм копирует бандл БД из репозитория),
+`CARTESIA_API_KEY`, `DEEPGRAM_API_KEY`. Команда сборки: `prisma generate && bun run build`.
+
+В serverless локальный Piper-движок (:3031) недоступен — для ru/en работает цепочка фолбэков
+**local → cartesia → gtranslate → cloud**, а kk/uz уходят на встроенный браузерный движок
+(Web Speech API) прямо в приложении.
+
+### Тесты
+
+```bash
+bun test tests/api.test.ts               # 31 — эндпоинты базового API
+bun test tests/kazakh.test.ts            # 38 — морфология казахского
+bun test tests/api-features.test.ts      # 18 — recordings, schedule, passport, eguide, a11y
+bun test tests/tts.test.ts               # 48 — локальные голоса: WAV, RMS, кэш, ETag
+bun test tests/tts-engines.test.ts       # 16 — облачные движки + фолбэки
+# 5 файлов — 151 проверка
+
+bash tests/e2e-personas.sh               # 23
+bash tests/e2e-new-features.sh           # 58
+bash tests/e2e-tts-engines.sh            # 17
+# 3 E2E-скрипта — 98 проверок
+
+bunx tsc --noEmit                        # проверка типов
+```
 
 ## Путь к пилоту / Roadmap
 

@@ -12,11 +12,28 @@
  *   cloud   — POST /api/tts {engine:"cloud"} -> z-ai TTS (multilingual).
  *   auto    — local first, browser fallback if the service is unreachable,
  *             cloud as last resort.
+ *   Named cloud engines (additive):
+ *     cartesia  — Cartesia Sonic (ru/en, WAV, speed baked server-side).
+ *     deepgram  — DeepGram Aura 2 (en, MP3, speed NOT baked -> client
+ *                 playbackRate compensates, see SPEED_UNBAKED_ENGINES).
+ *     gtranslate— keyless Google TTS (ru/en, MP3, speed NOT baked).
  */
 
 import type { Lang } from "./types";
+import { SPEED_UNBAKED_ENGINES } from "./tts-providers";
 
-export type EngineId = "auto" | "local" | "browser" | "cloud";
+export type EngineId = "auto" | "local" | "browser" | "cloud" | "cartesia" | "deepgram" | "gtranslate";
+
+/** Engine ids accepted by POST /api/tts (UI validation / passthrough). */
+export const SERVER_ENGINE_IDS = ["auto", "local", "cloud", "cartesia", "deepgram", "gtranslate"] as const;
+export type ServerEngineId = (typeof SERVER_ENGINE_IDS)[number];
+
+/** Named cloud provider engines handled client-side via the server proxy. */
+const NAMED_ENGINES = ["cartesia", "deepgram", "gtranslate"] as const;
+type NamedEngine = (typeof NAMED_ENGINES)[number];
+
+const isNamedEngine = (e: string | undefined): e is NamedEngine =>
+  !!e && (NAMED_ENGINES as readonly string[]).includes(e);
 
 export interface BrowserVoiceInfo {
   voiceURI: string;
@@ -61,8 +78,15 @@ export function onVoicesReady(cb: () => void): () => void {
 // Server audio (local + cloud engines) with in-memory blob cache
 // ---------------------------------------------------------------------------
 
+/** Result of a server synthesis call (url + which engine actually served). */
+export interface ServerAudio {
+  url: string;
+  /** Engine that actually served the audio (X-Aytu-Engine), defaults to the requested one. */
+  servedEngine: string;
+}
+
 const audioCache = new Map<string, string>(); // key -> objectURL
-const inflight = new Map<string, Promise<string>>();
+const inflight = new Map<string, Promise<ServerAudio>>();
 let currentAudio: HTMLAudioElement | null = null;
 let onStateChange: ((speaking: boolean) => void) | null = null;
 
@@ -81,10 +105,11 @@ function stopCurrent() {
   }
 }
 
-function speakBlobUrl(url: string): Promise<void> {
+function speakBlobUrl(url: string, rate?: number): Promise<void> {
   return new Promise((resolve) => {
     stopCurrent();
     const audio = new Audio(url);
+    if (rate !== undefined && rate !== 1) audio.playbackRate = rate;
     currentAudio = audio;
     onStateChange?.(true);
     audio.onended = () => {
@@ -122,14 +147,17 @@ export function audioKey(text: string, lang: Lang, opts?: FetchAudioOpts): strin
   return `${text}|${lang}|${opts?.voice ?? ""}|${opts?.speed ?? 1}|${opts?.engine ?? "local"}`;
 }
 
-export async function fetchServerAudio(text: string, opts: FetchAudioOpts): Promise<string> {
+export async function fetchServerAudio(text: string, opts: FetchAudioOpts): Promise<ServerAudio> {
   const key = audioKey(text, opts.lang, opts);
   const cached = audioCache.get(key);
-  if (cached) return cached;
+  if (cached) return Promise.resolve({ url: cached, servedEngine: serverEngineOf(opts.engine) });
   const existing = inflight.get(key);
   if (existing) return existing;
 
   const p = (async () => {
+    // engine mapping preserved: cloud -> cloud, named engines pass through
+    // verbatim, everything else (auto/local/browser/undefined) -> local
+    const engine = serverEngineOf(opts.engine);
     const res = await fetch("/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -138,16 +166,17 @@ export async function fetchServerAudio(text: string, opts: FetchAudioOpts): Prom
         lang: opts.lang,
         voice: opts.voice || undefined,
         speed: opts.speed ?? 1,
-        engine: opts.engine === "cloud" ? "cloud" : "local",
+        engine,
       }),
     });
     if (!res.ok) {
       throw new Error(`tts failed: ${res.status}`);
     }
+    const servedEngine = res.headers.get("X-Aytu-Engine") || engine;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     audioCache.set(key, url);
-    return url;
+    return { url, servedEngine };
   })();
 
   inflight.set(key, p);
@@ -156,6 +185,13 @@ export async function fetchServerAudio(text: string, opts: FetchAudioOpts): Prom
   } finally {
     inflight.delete(key);
   }
+}
+
+/** Map a client EngineId to the engine value sent to POST /api/tts. */
+function serverEngineOf(engine: EngineId | undefined): ServerEngineId {
+  if (engine === "cloud") return "cloud";
+  if (isNamedEngine(engine)) return engine;
+  return "local"; // auto | local | browser | undefined (browser stays mapped to local on the server call — preserved)
 }
 
 /** Warm the cache for a word (fire and forget). */
@@ -216,12 +252,24 @@ export async function speak(text: string, opts: SpeakOpts): Promise<void> {
   const speed = opts.speed ?? 1;
 
   const tryLocal = async () => {
-    const url = await fetchServerAudio(text_, { lang: opts.lang, speed, voice: opts.voiceId });
+    const { url } = await fetchServerAudio(text_, { lang: opts.lang, speed, voice: opts.voiceId });
     await speakBlobUrl(url);
   };
   const tryCloud = async () => {
-    const url = await fetchServerAudio(text_, { lang: opts.lang, speed, engine: "cloud", voice: opts.voiceId });
+    const { url } = await fetchServerAudio(text_, { lang: opts.lang, speed, engine: "cloud", voice: opts.voiceId });
     await speakBlobUrl(url);
+  };
+  // Named cloud engines: if the server fell back to a speed-unbaked engine
+  // (deepgram/gtranslate), compensate with client-side playbackRate.
+  const tryNamed = async (engine: NamedEngine) => {
+    const { url, servedEngine } = await fetchServerAudio(text_, {
+      lang: opts.lang,
+      speed,
+      engine,
+      voice: opts.voiceId,
+    });
+    const rate = SPEED_UNBAKED_ENGINES.includes(servedEngine) ? speed : 1;
+    await speakBlobUrl(url, rate);
   };
   const tryBrowser = () => speakWithBrowser(text_, opts.lang, speed, opts.voiceId);
 
@@ -238,6 +286,19 @@ export async function speak(text: string, opts: SpeakOpts): Promise<void> {
         await tryCloud();
       } catch {
         await tryBrowser();
+      }
+      return;
+    case "cartesia":
+    case "deepgram":
+    case "gtranslate":
+      try {
+        await tryNamed(opts.engine);
+      } catch {
+        try {
+          await tryLocal();
+        } catch {
+          await tryBrowser();
+        }
       }
       return;
     case "browser":

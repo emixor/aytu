@@ -3,14 +3,21 @@
  *
  * Engine chain (per AYTU+ architecture):
  *   1. local  — aytu-tts mini-service on :3031 (Piper kk/ru + MMS uz)
- *   2. cloud  — z-ai-web-dev-sdk TTS (multilingual model; quality for
+ *   2. cloud providers — cartesia (ru/en), deepgram (en), gtranslate (ru/en)
+ *               via src/lib/tts-providers.ts (keyed, cloud-free for gtranslate)
+ *   3. cloud  — z-ai-web-dev-sdk TTS (multilingual model; quality for
  *               kk/ru/uz is limited — surfaced honestly in the TTS Lab)
- *   3. browser — Web Speech API on the client (detected client-side)
+ *   4. browser — Web Speech API on the client (detected client-side)
  *
  * This module is imported only from server code (API routes).
  */
 
 import { createHash } from "node:crypto";
+import {
+  providersForLang,
+  synthesizeWithProvider,
+  type ProviderId,
+} from "./tts-providers";
 
 const LOCAL_TTS = process.env.AYTU_TTS_URL || "http://localhost:3031";
 
@@ -67,21 +74,47 @@ export async function listLocalVoices(timeoutMs = 5000): Promise<Record<string, 
 
 export interface SynthesizeOptions {
   text: string;
-  lang?: string; // kk | ru | uz (used to pick default voice)
-  voice?: string; // explicit voice id (local: kk-issai|ru-irina|ru-denis|uz-mms, cloud: tongtong|...)
+  lang?: string; // kk | ru | uz | en (used to pick default voice / provider)
+  voice?: string; // explicit voice id (local: kk-issai|ru-irina|ru-denis|kk-raya|ru-dmitri|uz-mms, cloud: tongtong|..., providers: skylar|daniel|andromeda|asteria|ru|en)
   speed?: number; // 0.5 .. 1.5
-  engine?: "auto" | "local" | "cloud";
+  engine?: "auto" | "local" | "cloud" | ProviderId;
 }
 
 export interface SynthesizeResult {
   ok: boolean;
   buffer?: ArrayBuffer;
   contentType: string;
-  engine: "local" | "cloud";
+  engine: "local" | "cloud" | ProviderId;
   voice: string;
   key: string; // cache key
   duration?: number;
   error?: string;
+}
+
+/** Provider engine ids that can appear in the chain. */
+const PROVIDER_IDS: ProviderId[] = ["cartesia", "deepgram", "gtranslate"];
+
+/**
+ * Ordered engine attempt list.
+ *   "local"   → ["local"]
+ *   "cloud"   → ["cloud"]
+ *   provider  → [named, "local", ...other providers for lang, "cloud"]
+ *   "auto"    → ["local", ...providers for lang, "cloud"]
+ * Deduped, order preserved. Unknown engines fall back to the "auto" shape.
+ */
+export function engineChain(engine: string, lang: string): string[] {
+  const l = String(lang ?? "").toLowerCase();
+  const providerIds = providersForLang(l).map((p) => p.id as string);
+  let chain: string[];
+  if (engine === "local" || engine === "cloud") {
+    chain = [engine];
+  } else if ((PROVIDER_IDS as string[]).includes(engine)) {
+    chain = [engine, "local", ...providerIds.filter((p) => p !== engine), "cloud"];
+  } else {
+    // "auto" (default) and any unrecognized value
+    chain = ["local", ...providerIds, "cloud"];
+  }
+  return [...new Set(chain)];
 }
 
 function cacheKeyOf(text: string, voice: string, speed: number): string {
@@ -100,64 +133,94 @@ export async function synthesize(opts: SynthesizeOptions): Promise<SynthesizeRes
 
   // Determine target: explicit cloud voice ids route to cloud
   const isCloudVoice = CLOUD_VOICES.some((v) => v.id === opts.voice);
-  const wantCloud = engine === "cloud" || isCloudVoice;
+  // chain: ["local"] | ["cloud"] | [provider, "local", ..., "cloud"] | ["local", ..., "cloud"]
+  const chain = isCloudVoice ? ["cloud"] : engineChain(engine, opts.lang ?? lang);
 
-  if (!wantCloud) {
-    // ---- local engine ----
-    const voice = opts.voice || LANG_DEFAULT_LOCAL_VOICE[lang] || "kk-issai";
-    try {
-      const res = await fetch(`${LOCAL_TTS}/api/synthesize`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, voice, speed }),
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (res.ok) {
-        const buffer = await res.arrayBuffer();
+  let failure: SynthesizeResult | null = null;
+
+  for (const attempt of chain) {
+    if (attempt === "local") {
+      // ---- local engine ----
+      const voice = opts.voice || LANG_DEFAULT_LOCAL_VOICE[lang] || "kk-issai";
+      try {
+        const res = await fetch(`${LOCAL_TTS}/api/synthesize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, voice, speed }),
+          signal: AbortSignal.timeout(90_000),
+        });
+        if (res.ok) {
+          const buffer = await res.arrayBuffer();
+          return {
+            ok: true,
+            buffer,
+            contentType: "audio/wav",
+            engine: "local",
+            voice,
+            key: res.headers.get("X-Aytu-Key") || cacheKeyOf(text, voice, speed),
+            duration: Number(res.headers.get("X-Aytu-Duration") || 0),
+          };
+        }
+        // service answered with error — record it and continue the chain
+        const errText = await res.text().catch(() => "");
+        failure = { ok: false, contentType: "application/json", engine: "local", voice, key: "", error: errText || `local tts ${res.status}` };
+      } catch {
+        failure = { ok: false, contentType: "application/json", engine: "local", voice, key: "", error: "local tts unavailable" };
+      }
+      continue;
+    }
+
+    if (attempt === "cloud") {
+      // ---- cloud engine (z-ai-web-dev-sdk, server-side only) ----
+      try {
+        const ZAI = (await import("z-ai-web-dev-sdk")).default;
+        const zai = await ZAI.create();
+        const cloudVoice = isCloudVoice ? opts.voice! : "tongtong";
+        const response = await zai.audio.tts.create({
+          input: text,
+          voice: cloudVoice,
+          speed,
+          response_format: "wav",
+          stream: false,
+        });
+        const arrayBuffer = await response.arrayBuffer();
         return {
           ok: true,
-          buffer,
+          buffer: arrayBuffer,
           contentType: "audio/wav",
-          engine: "local",
-          voice,
-          key: res.headers.get("X-Aytu-Key") || cacheKeyOf(text, voice, speed),
-          duration: Number(res.headers.get("X-Aytu-Duration") || 0),
+          engine: "cloud",
+          voice: cloudVoice,
+          key: cacheKeyOf(text, `cloud-${cloudVoice}`, speed),
+        };
+      } catch (e) {
+        failure = { ok: false, contentType: "application/json", engine: "cloud", voice: "tongtong", key: "", error: `cloud tts failed: ${e}` };
+      }
+      continue;
+    }
+
+    // ---- named cloud provider (cartesia | deepgram | gtranslate) ----
+    try {
+      const r = await synthesizeWithProvider(attempt as ProviderId, text, {
+        lang: opts.lang ?? lang,
+        voice: opts.voice,
+        speed,
+      });
+      if (r.buffer.byteLength > 1500) {
+        return {
+          ok: true,
+          buffer: r.buffer,
+          contentType: r.contentType,
+          engine: r.engine,
+          voice: r.voice,
+          key: cacheKeyOf(text, `${r.engine}:${r.voice}`, speed),
+          duration: r.durationSec,
         };
       }
-      // service answered with error — surface it but allow cloud fallback in auto mode
-      const errText = await res.text().catch(() => "");
-      if (engine === "local") {
-        return { ok: false, contentType: "application/json", engine: "local", voice, key: "", error: errText || `local tts ${res.status}` };
-      }
-    } catch {
-      if (engine === "local") {
-        return { ok: false, contentType: "application/json", engine: "local", voice, key: "", error: "local tts unavailable" };
-      }
+      failure = { ok: false, contentType: "application/json", engine: r.engine, voice: r.voice, key: "", error: `${attempt} tts returned only ${r.buffer.byteLength} bytes` };
+    } catch (e) {
+      failure = { ok: false, contentType: "application/json", engine: attempt as ProviderId, voice: opts.voice ?? "", key: "", error: `${attempt} tts failed: ${e}` };
     }
   }
 
-  // ---- cloud engine (z-ai-web-dev-sdk, server-side only) ----
-  try {
-    const ZAI = (await import("z-ai-web-dev-sdk")).default;
-    const zai = await ZAI.create();
-    const cloudVoice = isCloudVoice ? opts.voice! : "tongtong";
-    const response = await zai.audio.tts.create({
-      input: text,
-      voice: cloudVoice,
-      speed,
-      response_format: "wav",
-      stream: false,
-    });
-    const arrayBuffer = await response.arrayBuffer();
-    return {
-      ok: true,
-      buffer: arrayBuffer,
-      contentType: "audio/wav",
-      engine: "cloud",
-      voice: cloudVoice,
-      key: cacheKeyOf(text, `cloud-${cloudVoice}`, speed),
-    };
-  } catch (e) {
-    return { ok: false, contentType: "application/json", engine: "cloud", voice: "tongtong", key: "", error: `cloud tts failed: ${e}` };
-  }
+  return failure ?? { ok: false, contentType: "application/json", engine: "local", voice: "", key: "", error: "synthesis failed" };
 }
