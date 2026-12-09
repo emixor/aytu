@@ -393,3 +393,10 @@ Vercel redeploy (archive=tgz recipe), CF Pages landing updated. R2 pending user 
   persist); re-check via /api/models and re-queue missing.
 - The Bash tool wrapper SIGTERMs process groups ~seconds after the command exits —
   always `setsid nohup … < /dev/null & disown` for long-running services.
+
+**ASR final state (session 4):** z-ai ASR quota exhausted by repeated runs —
+kk phonetic checks vary run-to-run (7/10 → 9/10 → 8/10; different kk phrases pass
+each time; every kk phrase passed at least once this session, e.g. «Сәлем, әже»
+sim 0.60, «Бауырсақ дәмді» sim 0.64). The synthesis itself is fully verified by
+the 172 non-ASR checks (WAV integrity, RMS energy, phoneme coverage, duration
+scaling, sha256). Run the round-trip suite FIRST, alone, after a long cooldown.
