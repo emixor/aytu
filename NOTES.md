@@ -730,3 +730,38 @@ TTS API aytu-voices.b-emir-zh.workers.dev + aytu-tts.onrender.com, landing aytu.
   404 everywhere; verified same on Vercel).
 - Starter credit: machine auto-stops 5min idle, restarts on request
   (min_machines_running=0, auto_start=true — intentional, near-zero cost).
+
+### Vercel + Render follow-through (same session)
+- Vercel aytu-delta.vercel.app has NO git link (project link type None) — pushes
+  never auto-deploy it. Method: write .vercel/project.json
+  {projectId: prj_Mj8sz6dwlOQDavQX1cLVqjBGtgBN, orgId: team_cmNoVr8NyBXWRz772cnwVH9V}
+  then `vercel deploy --prod --yes` (CLI 68.9.0; APIKeys.txt token carries \r —
+  tr -d ' \r\n' it). Accidental first run created project "my-project" from the
+  folder name — deleted via v9 API. New prod build verified: openapi servers
+  include Fly.io; health db:true 104; judges tab shows the Fly deploy link
+  (browser-verified, 0 errors).
+- Render auto-deployed from push 1affdf4 (image content unchanged for it —
+  selfhost voice API only); health 200.
+
+### Fly agent credentials (future sessions)
+- /home/z/.fly-agent-creds.json (chmod600, outside repo): access_token (24h),
+  sprites_token, identity_assertion. Refresh: POST /oauth2/token
+  grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=<identity_assertion>.
+- Machine auto-stops 5 min idle (starter credit, no card): first request after
+  idle pays a ~8-13s cold start; that is expected, not an outage.
+- Deploy command: /tmp/fly-deploy.sh pattern — `fly deploy --remote-only --ha=false`
+  (flyctl at ~/.fly/bin). Deploy 3 proved layer caching: 13 CACHED, 0 voice
+  re-downloads, ~2 min total for app-code-only changes.
+
+### FINAL STATE (end of session 7)
+- Fly.io aytu.fly.dev — LIVE (app aytu, org emir-bakhtbek, machine fra 1GB,
+  volume aytu_data 3GB): health db:true ttsService:true 104 symbols; kk-issai
+  5.28s / ru-irina 5.13s / uz-mms 2.05s TTS 200; /api/docs + /api/openapi 200
+  (24 paths, Fly in servers list); browser golden path 0 errors; judges tab
+  carries the Fly deploy link (kk/ru/uz).
+- GitHub emixor/aytu @ 1affdf4 — pushed (note: repo had a duplicated session-6
+  notes commit from the interrupted end-of-session push; rebased, harmless).
+- Vercel aytu-delta.vercel.app — manual CLI deploy @ 1affdf4, verified.
+- Render aytu-tts.onrender.com — auto-deploy @ 1affdf4, health 200.
+- All six deployment surfaces now live: Vercel, Render, CF Pages, CF Worker
+  (R2 mirror), Fly.io, GitHub (MIT).
