@@ -41,16 +41,18 @@ const TABS = [
   { id: "parent", icon: "user", labelKey: "tabParent" },
   { id: "arcards", icon: "qr", labelKey: "tabAr" },
   { id: "ttslab", icon: "wave", labelKey: "tabTts" },
+  { id: "judges", icon: "trophy", labelKey: "tabJudges" },
   { id: "about", icon: "info", labelKey: "tabAbout" },
 ] as const;
 
-import { LayoutGrid, UserRound, QrCode, AudioWaveform, Info } from "lucide-react";
+import { LayoutGrid, UserRound, QrCode, AudioWaveform, Trophy, Info } from "lucide-react";
 
 const ICONS = {
   grid: LayoutGrid,
   user: UserRound,
   qr: QrCode,
   wave: AudioWaveform,
+  trophy: Trophy,
   info: Info,
 };
 
@@ -61,7 +63,7 @@ export function TabNav() {
       aria-label="Бөлімдер / Разделы"
       className="sticky bottom-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/90 lg:hidden"
     >
-      <div className="mx-auto grid max-w-6xl grid-cols-5">
+      <div className="mx-auto grid max-w-6xl grid-cols-6">
         {TABS.map((tb) => {
           const Icon = ICONS[tb.icon];
           const active = tab === tb.id;

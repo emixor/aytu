@@ -20,6 +20,7 @@ const kk: Dict = {
   tabParent: "Ата-анаға",
   tabAr: "AR-карталар",
   tabTts: "Дауыс лабораториясы",
+  tabJudges: "Жюри",
   tabAbout: "Біз туралы",
 
   // communicator
@@ -122,6 +123,8 @@ const kk: Dict = {
     vmEtaLeft: "қалды",
     vmFromUrl: "URL-дан орнату",
     vmFromUrlHint: ".onnx сілтемесі + қозғалтқыш (piper/mms) — қалау бойынша",
+    vmKnownModels: "Дайын модельдер (тандалым)",
+    vmKnownHint: "тандаңыз — URL, атауы және қозғалтқыш автотолады",
     vmName: "атауы",
     vmEngine: "қозғалтқыш",
     vmGo: "Орнату",
@@ -315,6 +318,7 @@ const ru: Dict = {
   tabParent: "Родителям",
   tabAr: "AR-карточки",
   tabTts: "Лаборатория голоса",
+  tabJudges: "Жюри",
   tabAbout: "О проекте",
 
   favorites: "Избранное",
@@ -413,6 +417,8 @@ const ru: Dict = {
     vmEtaLeft: "осталось",
     vmFromUrl: "Установить по URL",
     vmFromUrlHint: "прямая ссылка на .onnx + движок (piper/mms) — по желанию",
+    vmKnownModels: "Известные модели (подсказка)",
+    vmKnownHint: "выберите — URL, имя и движок заполнятся сами",
     vmName: "имя",
     vmEngine: "движок",
     vmGo: "Установить",
@@ -604,6 +610,7 @@ const uz: Dict = {
   tabParent: "Ota-onaga",
   tabAr: "AR-kartochkalar",
   tabTts: "Ovoz laboratoriyasi",
+  tabJudges: "Hakamlar",
   tabAbout: "Loyiha haqida",
 
   favorites: "Sevimlilar",
@@ -701,6 +708,8 @@ const uz: Dict = {
     vmEtaLeft: "qoldi",
     vmFromUrl: "URL dan oʻrnatish",
     vmFromUrlHint: ".onnx havolasi + dvigatel (piper/mms) — ixtiyoriy",
+    vmKnownModels: "Maʼlum modellar (tanlov)",
+    vmKnownHint: "tanlang — URL, nom va dvigatel avto-toʻladi",
     vmName: "nomi",
     vmEngine: "dvigatel",
     vmGo: "Oʻrnatish",

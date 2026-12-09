@@ -167,11 +167,15 @@ bash tests/e2e-new-features.sh          # 58 — SOS, Жалғау, Аралас
                                         #      кабинет, eGov, a11y, RU-локаль, QC 390/1440px
 bash tests/e2e-tts-engines.sh           # 17 — движки в TTS Lab, чип served-by, селектор
                                         #      движка в профиле, kk-фолбэк на локальный
+bun test tests/api-docs.test.ts        # 11 — публичный API: OpenAPI spec (24 пути),
+                                       #   Swagger UI, selfhost docs, список известных моделей
+bash tests/e2e-judges.sh               # 32 — вкладка Жюри: карточка проекта, демо-шаги,
+                                       #   3 языка, dropdown известных моделей, 390px
 bash tests/e2e-voice-manager.sh         # 22 — менеджер голосов в UI: прогресс-бары, отмена,
                                         #      установка по URL, восстановление, a11y, 390px
 ```
 
-**Итого 330 проверок** (172 юнит/API + 16 ASR round-trip + 120 E2E + 22 менеджер). TTS-подход: синтез → проверка заголовка WAV/частоты/длительности → RMS-энергия (не тишина!) → длительность растёт при замедлении → обратное распознавание ASR с нечётким сравнением. ASR честно документирует ограничения: казахский возвращается латинской фонетикой или кириллицей, русский — переводом на китайский, узбекского языка в ASR нет (проверяется разборчивость).
+**Итого 380 проверок** (203 юнит/API + 13 ASR round-trip + 175 E2E: 23+58+22+18+22+32). TTS-подход: синтез → проверка заголовка WAV/частоты/длительности → RMS-энергия (не тишина!) → длительность растёт при замедлении → обратное распознавание ASR с нечётким сравнением. ASR честно документирует ограничения: казахский возвращается латинской фонетикой или кириллицей, русский — переводом на китайский, узбекского языка в ASR нет (проверяется разборчивость).
 
 E2E-персоны: неговорящий ребёнок (kk), русскоязычный ребёнок, узбекскоязычная семья, мама (дашборд + фото-символ + шаринг), логопед (переход по коду), бабушка (скан AR-карточки), доступность (тёмная тема, мобильный вид, закреплённый футер) + новые потоки: SOS-скорая помощь, морфология, смешанный язык, расписание, сенсорный уголок, игра, навигатор госуслуг, переключение контраста.
 
@@ -184,6 +188,8 @@ E2E-персоны: неговорящий ребёнок (kk), русскояз
 - **Production (Vercel):** https://aytu-delta.vercel.app — local voice models via the hosted voice API (kk-issai-high incl.)
 - **Voice API (Render):** https://aytu-tts.onrender.com — all 9 local voice models, python piper + node MMS (free tier, sleeps after 15 min idle; first request wakes it)
 - **Landing (Cloudflare Pages):** https://aytu.pages.dev
+- **Public API docs (Swagger):** https://aytu-delta.vercel.app/api/docs — OpenAPI 3.0, 24 endpoints (+ the same docs on the Voice API: https://aytu-tts.onrender.com/api/docs)
+- **Judges presentation (kk/ru/uz):** https://aytu-delta.vercel.app/?tab=judges — project card, demo walkthrough, rubric mapping, pilot path
 - **Voice-model mirror (R2 + Worker):** https://aytu-voices.b-emir-zh.workers.dev (bucket "aytu", 635 MB, $0 — 6% of the free tier)
 - **Source:** https://github.com/emixor/aytu — one-click ready: models auto-download from GitHub Release / R2 / HuggingFace
 - **Self-hosted TTS API (any device, 1 command):** see below

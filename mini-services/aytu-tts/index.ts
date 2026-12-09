@@ -691,6 +691,169 @@ function jsonReply(data: unknown, status = 200): Response {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Public API docs (OpenAPI 3.0 + Swagger UI) — GET /api/docs, /api/openapi.json
+// ---------------------------------------------------------------------------
+
+const TTS_OPENAPI = {
+  openapi: "3.0.3",
+  info: {
+    title: "AYTU Voice API",
+    version: "1.4.0",
+    description:
+      "Standalone Kazakh/Russian/Uzbek speech-synthesis service behind AYTU+.\n\n" +
+      "Runs 9 local voice models (Piper + Facebook MMS, no GPU) with a disk WAV cache, " +
+      "sha256-verified model downloads from three independent mirrors (HuggingFace → " +
+      "GitHub Release → R2), dynamic registration of ANY user-provided .onnx voice and " +
+      "background auto-download. Self-hostable in one command — see the repository " +
+      "`selfhost/` folder (Node 18+, Python optional).",
+    license: { name: "MIT", url: "https://github.com/emixor/aytu/blob/main/LICENSE" },
+  },
+  servers: [{ url: "/", description: "This service" }],
+  tags: [
+    { name: "Core", description: "Health and voices" },
+    { name: "Synthesis", description: "Text to speech" },
+    { name: "Model manager", description: "Install / monitor / remove voice models" },
+  ],
+  paths: {
+    "/api/health": {
+      get: {
+        tags: ["Core"],
+        summary: "Health check",
+        description: "Reports python deps state, installed/manifest voice counts, active downloads and cache size.",
+        responses: { "200": { description: "OK", content: { "application/json": { schema: { type: "object" } } } } },
+      },
+    },
+    "/api/voices": {
+      get: {
+        tags: ["Core"],
+        summary: "List installed voices (per language)",
+        responses: { "200": { description: "Voice map", content: { "application/json": { schema: { type: "object" } } } } },
+      },
+    },
+    "/api/synthesize": {
+      post: {
+        tags: ["Synthesis"],
+        summary: "Synthesize speech",
+        description:
+          "Returns `audio/wav`. When the requested voice is not installed yet, responds " +
+          "`202 {downloading:true, downloadId}` and installs it in the background from the " +
+          "3-source manifest; retry after polling /api/downloads.",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["text", "voice"],
+                properties: {
+                  text: { type: "string", maxLength: 1000, example: "Сәлем! Менің атым Ануар." },
+                  voice: { type: "string", example: "kk-issai", description: "Voice id — see /api/voices" },
+                  speed: { type: "number", minimum: 0.5, maximum: 1.5, example: 1 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Audio",
+            headers: {
+              "X-Aytu-Key": { schema: { type: "string" }, description: "Cache key" },
+              "X-Aytu-Duration": { schema: { type: "number" }, description: "Seconds" },
+              "X-Aytu-Speed-Mode": { schema: { type: "string", enum: ["server", "client"] } },
+            },
+            content: { "audio/wav": { schema: { type: "string", format: "binary" } } },
+          },
+          "202": { description: "Voice is downloading — poll /api/downloads, then retry" },
+          "400": { description: "Validation error" },
+          "503": { description: "Engine unavailable (deps installing)" },
+        },
+      },
+    },
+    "/api/models": {
+      get: { tags: ["Model manager"], summary: "Manifest + live install state per voice", responses: { "200": { description: "Models" } } },
+    },
+    "/api/models/install": {
+      post: {
+        tags: ["Model manager"],
+        summary: "Install voices",
+        description:
+          "`{id}` / `{ids:[...]}` install manifest voices; `{url, name, lang, engine}` installs ANY " +
+          "user-provided .onnx (piper: sibling .onnx.json; mms: -tokens.txt or vocab.json).",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  id: { type: "string", example: "kk-issai" },
+                  ids: { type: "array", items: { type: "string" } },
+                  url: { type: "string" },
+                  name: { type: "string", pattern: "^[a-z][a-z0-9-]{1,30}$" },
+                  lang: { type: "string", enum: ["kk", "ru", "uz"] },
+                  engine: { type: "string", enum: ["piper", "mms"] },
+                },
+              },
+            },
+          },
+        },
+        responses: { "200": { description: "Queued" } },
+      },
+    },
+    "/api/models/uninstall": {
+      post: { tags: ["Model manager"], summary: "Uninstall a voice", requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { id: { type: "string" } } } } } }, responses: { "200": { description: "Removed" } } },
+    },
+    "/api/downloads": {
+      get: { tags: ["Model manager"], summary: "Download progress (active + queue + history)", responses: { "200": { description: "State" } } },
+    },
+    "/api/downloads/cancel": {
+      post: { tags: ["Model manager"], summary: "Cancel a download", requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { id: { type: "string" } } } } } }, responses: { "200": { description: "Canceled" } } },
+    },
+    "/api/downloads/retry": {
+      post: { tags: ["Model manager"], summary: "Retry a failed download", requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { id: { type: "string" } } } } } }, responses: { "200": { description: "Requeued" } } },
+    },
+  },
+} as const;
+
+function swaggerHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AYTU Voice API — Docs</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css" />
+<style>
+  body { margin: 0; background: #fafaf9; }
+  .topbar { display: none; }
+  #h { font-family: ui-sans-serif, system-ui, sans-serif; background: #1c1917; color: #fff; padding: 14px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  #h h1 { font-size: 17px; font-weight: 800; margin: 0; }
+  #h .hl { color: #10b981; }
+  #h nav { margin-left: auto; display: flex; gap: 14px; font-size: 12.5px; font-weight: 600; }
+  #h a { color: #d6d3d1; text-decoration: none; }
+  #swagger { max-width: 1280px; margin: 0 auto; padding: 0 12px 48px; }
+</style>
+</head>
+<body>
+<header id="h">
+  <h1>AYTU <span class="hl">Voice API</span></h1>
+  <span style="font-size:12px;color:#a8a29e">9 local voices · Kazakh / Russian / Uzbek · MIT</span>
+  <nav><a href="/api/health">Health</a><a href="/api/openapi.json">openapi.json</a><a href="https://github.com/emixor/aytu">GitHub</a></nav>
+</header>
+<div id="swagger"></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script>
+<script>
+  (function () {
+    if (!window.SwaggerUIBundle) return;
+    window.SwaggerUIBundle({ url: '/api/openapi.json', dom_id: '#swagger', deepLinking: true, docExpansion: 'list', tryItOutEnabled: true });
+  })();
+</script>
+</body>
+</html>`;
+}
+
 function wavReply(path: string): Response {
   const bytes = Bun.file(path);
   return new Response(bytes, {
@@ -727,6 +890,16 @@ const server = Bun.serve({
     }
 
     try {
+      if (route === "GET /api/openapi.json" || route === "GET /api/openapi") {
+        return jsonReply(TTS_OPENAPI);
+      }
+
+      if (route === "GET /api/docs" || route === "GET /docs") {
+        return new Response(swaggerHtml(), {
+          headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders() },
+        });
+      }
+
       if (route === "GET /api/health") {
         const pong = await askWorker({ action: "ping" }, 10_000);
         return jsonReply({

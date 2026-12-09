@@ -595,6 +595,125 @@ function readBody(req) {
   });
 }
 
+/** Public API docs (OpenAPI 3.0 spec + Swagger UI page). */
+const OPENAPI_SPEC = {
+  openapi: "3.0.3",
+  info: {
+    title: "AYTU Voice API (self-hosted)",
+    version: "1.4.0",
+    description:
+      "One-command, Python-optional Kazakh/Russian/Uzbek TTS service you host yourself.\n\n" +
+      "Same /api/synthesize protocol as the hosted AYTU Voice API — point the AYTU+ app " +
+      "(Parent → Voice → Custom TTS API) at this URL and all local voices run on YOUR device.",
+    license: { name: "MIT", url: "https://github.com/emixor/aytu/blob/main/LICENSE" },
+  },
+  servers: [{ url: "/" }],
+  tags: [
+    { name: "Core", description: "Health and voices" },
+    { name: "Synthesis", description: "Text to speech" },
+    { name: "Model manager", description: "Install / monitor voice models" },
+  ],
+  paths: {
+    "/api/health": {
+      get: { tags: ["Core"], summary: "Health check", responses: { "200": { description: "OK" } } },
+    },
+    "/api/voices": {
+      get: { tags: ["Core"], summary: "List installed voices", responses: { "200": { description: "Voice map" } } },
+    },
+    "/api/synthesize": {
+      post: {
+        tags: ["Synthesis"],
+        summary: "Synthesize speech (audio/wav)",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["text", "voice"],
+                properties: {
+                  text: { type: "string", maxLength: 1000, example: "Сәлем! Менің атым Ануар." },
+                  voice: { type: "string", example: "kk-issai" },
+                  speed: { type: "number", minimum: 0.5, maximum: 1.5 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Audio", content: { "audio/wav": { schema: { type: "string", format: "binary" } } } },
+          "202": { description: "Voice downloading — poll /api/downloads and retry" },
+        },
+      },
+    },
+    "/api/models": { get: { tags: ["Model manager"], summary: "Manifest + install state", responses: { "200": { description: "Models" } } } },
+    "/api/models/install": {
+      post: {
+        tags: ["Model manager"],
+        summary: "Install voices ({id}/{ids}/{url,name,lang,engine})",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  id: { type: "string", example: "kk-issai" },
+                  ids: { type: "array", items: { type: "string" } },
+                  url: { type: "string" },
+                  name: { type: "string" },
+                  lang: { type: "string", enum: ["kk", "ru", "uz"] },
+                  engine: { type: "string", enum: ["piper", "mms"] },
+                },
+              },
+            },
+          },
+        },
+        responses: { "200": { description: "Queued" } },
+      },
+    },
+    "/api/downloads": { get: { tags: ["Model manager"], summary: "Download progress", responses: { "200": { description: "State" } } } },
+    "/api/downloads/cancel": { post: { tags: ["Model manager"], summary: "Cancel a download", responses: { "200": { description: "Canceled" } } } },
+    "/api/audio/{key}": { get: { tags: ["Synthesis"], summary: "Fetch cached WAV by cache key", responses: { "200": { description: "Audio" } } } },
+  },
+};
+
+function docsPage() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AYTU Voice API (self-hosted) — Docs</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css" />
+<style>
+  body { margin: 0; background: #fafaf9; }
+  .topbar { display: none; }
+  #h { font-family: ui-sans-serif, system-ui, sans-serif; background: #1c1917; color: #fff; padding: 14px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  #h h1 { font-size: 17px; font-weight: 800; margin: 0; }
+  #h .hl { color: #10b981; }
+  #h nav { margin-left: auto; display: flex; gap: 14px; font-size: 12.5px; font-weight: 600; }
+  #h a { color: #d6d3d1; text-decoration: none; }
+  #swagger { max-width: 1280px; margin: 0 auto; padding: 0 12px 48px; }
+</style>
+</head>
+<body>
+<header id="h">
+  <h1>AYTU <span class="hl">Voice API</span> · self-hosted</h1>
+  <nav><a href="/">Home</a><a href="/api/health">Health</a><a href="/api/openapi.json">openapi.json</a></nav>
+</header>
+<div id="swagger"></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script>
+<script>
+  (function () {
+    if (!window.SwaggerUIBundle) return;
+    window.SwaggerUIBundle({ url: '/api/openapi.json', dom_id: '#swagger', deepLinking: true, docExpansion: 'list', tryItOutEnabled: true });
+  })();
+</script>
+</body>
+</html>`;
+}
+
 function landingPage() {
   const voices = allVoices();
   const ready = Object.values(voices).filter((v) => v.available).length;
@@ -648,6 +767,18 @@ const server = createServer(async (req, res) => {
     cors(res);
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(landingPage());
+    return;
+  }
+
+  if (req.method === "GET" && (url.pathname === "/api/docs" || url.pathname === "/docs")) {
+    cors(res);
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(docsPage());
+    return;
+  }
+
+  if (req.method === "GET" && (url.pathname === "/api/openapi.json" || url.pathname === "/api/openapi")) {
+    sendJson(res, 200, OPENAPI_SPEC);
     return;
   }
 

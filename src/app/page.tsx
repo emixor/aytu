@@ -28,6 +28,10 @@ const TtsLab = dynamic(() => import("@/components/aytu/ttslab/TtsLab").then((m) 
   ssr: false,
   loading: () => <TabSkeleton />,
 });
+const Judges = dynamic(() => import("@/components/aytu/judges/Judges").then((m) => m.Judges), {
+  ssr: false,
+  loading: () => <TabSkeleton />,
+});
 const About = dynamic(() => import("@/components/aytu/about/About").then((m) => m.About), {
   ssr: false,
   loading: () => <TabSkeleton />,
@@ -77,6 +81,10 @@ export default function Home() {
       // specialist opens a shared profile link — jump to the parent dashboard
       useAytu.getState().setTab("parent");
     }
+    const tabParam = params.get("tab");
+    if (tabParam && ["communicator", "parent", "arcards", "ttslab", "judges", "about"].includes(tabParam)) {
+      useAytu.getState().setTab(tabParam as never);
+    }
   }, [loadedAt, openCardPlayer]);
 
   return (
@@ -110,6 +118,7 @@ export default function Home() {
             {tab === "parent" && <ParentMode />}
             {tab === "arcards" && <ArCards />}
             {tab === "ttslab" && <TtsLab />}
+            {tab === "judges" && <Judges />}
             {tab === "about" && <About />}
           </>
         )}

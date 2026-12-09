@@ -551,3 +551,93 @@ fully offline usage with client+server TTS caching.
   kk phrase passed in at least one session — documented pattern).
 - aytu-tts `bun --hot` instances can orphan without a listener after repeated
   pkill cycles — if :3031 dies, just restart it (tests do their own precheck).
+
+---
+
+## Session 6: public API (Swagger) · judges tab (kk/ru/uz) · known-model hints · env/secrets · all-platform deploy (2026-12-09)
+
+**User asks:** analyze project+uploads; add .env/secrets to ALL deploys + local TTS models
+everywhere (pre-downloaded, auto-download fallback, FLAWLESS Kazakh TTS, known-model
+dropdown hints in the URL installer, custom still allowed); expose the API publicly
+(Swagger); judges presentation page in the website (3 languages); run tests across all
+deploys and push updates everywhere. Deploys named: aytu-delta.vercel.app (deploy),
+aytu.space-z.ai (mirror), preview-chat-…space-z.ai (live beta, local models always on),
+TTS API aytu-voices.b-emir-zh.workers.dev + aytu-tts.onrender.com, landing aytu.pages.dev.
+
+### 0. State at session start (audit — re-provision had struck again)
+- .env stripped to DATABASE_URL (restored: cartesia/deepgram/remote/R2 keys).
+- Voices wiped to 231MB (only kk-issai + partial mms-kaz): ALL 9 recovered in ~4 min
+  via POST :3031/api/models/install {ids:[…]} (R2 mirror is FAST).
+- Python venv gone; system python3.13 CANNOT create venvs (no ensurepip, no sudo).
+  FIX: /home/z/.venv (python3.12, pip OK) CAN create venvs →
+  `/home/z/.venv/bin/python -m venv mini-services/aytu-tts/.venv` → pip install
+  piper-tts onnxruntime numpy. deps:ready, piper:true, 9/9 voices, kk synth verified
+  (3.47s WAV, 22050Hz, X-Aytu-Speed-Mode: server). NEW RECOVERY PATH for future wipes.
+- Vercel env BUG found: AYTU_REMOTE_TTS_URL + AYTU_NODE_ENGINE were EMPTY ("" values!)
+  → fixed via PATCH v10 env endpoint (v9 silently no-ops). Redeploy needed to apply.
+
+### 1. Known-model dropdown hints (URL installer keeps custom input)
+- src/lib/known-voices.ts: KNOWN_VOICES — the 9 manifest voices (label incl. language
+  + quality tier + size + ★recommended), verified URLs (issai x_low / irina low are 404
+  — do not add). TtsLab URL form: Select above the URL input auto-fills url/name/engine;
+  free typing still works (tested). i18n +2 keys ×3 (vmKnownModels/vmKnownHint).
+
+### 2. Public API (Swagger/OpenAPI) — three layers
+- App: GET /api/openapi (24 paths, OpenAPI 3.0.3, tags: Core/TTS/Voices/Symbols/Phrases/
+  Favorites/Profile/Usage/Schedule/Passport/Recordings/E-Guide) + GET /api/docs
+  (Swagger UI 5.17.14 via jsdelivr CDN, dark header, fallback <noscript>). GET /api
+  now returns docs/openapi links + a POST /api/tts example.
+- Mini-service (:3031): GET /api/openapi.json + /api/docs (9 paths: health/voices/
+  synthesize/models±install/uninstall/downloads±cancel/retry).
+- selfhost server.mjs: same two routes (8 paths). node --check clean, live-tested.
+- Landing (aytu.pages.dev): +API Docs link, +judges tab link.
+
+### 3. Judges presentation tab (NEW tab id "judges", 6th)
+- src/components/aytu/judges/Judges.tsx — kk/ru/uz inline ternaries (About.tsx pattern).
+  Hero (hackathon badges, tagline, API Docs/GitHub/demo buttons) → stats strip (57.2% /
+  44.6% / 9 voices / 190+ tests) → project card (RULE-REQUIRED: name/direction/user/
+  problem/evidence/result/link) → 4 demo steps with WORKING "Ашу" buttons (setTab) →
+  what's built (7 cards) → honest differentiation (Uʻnim acknowledged + 6 our edges) →
+  rubric mapping (7 criteria with weights) → pilot (Asyl Miras 10 families → city
+  schools → Smart City) → safety/ethics → live links.
+- Registered: TabId+store, TABS+Trophy icon+grid-cols-6 (Chrome.tsx), page.tsx dynamic
+  import, tabJudges i18n ×3 (Жюри/Жюри/Hakamlar — NOTE: first edit batch silently missed
+  ru/uz because I guessed wrong anchors ("О нас"/"Biz haqimizda" vs real "О проекте"/
+  "Loyiha haqida") — ALWAYS grep actual values before replace).
+- NEW deep link: ?tab=<id> (validated against TabId list) — landing + judges share it.
+- Judges content sourced from the uploaded AYTU_Initial.zip: judging report says AYTU+
+  was #1 (81/100) as a PLAN with deductions for "no built software" (11/15) — the built,
+  deployed, 200+ test product answers exactly that; Uʻnim collision addressed head-on
+  (the report's other main deduction).
+
+### 4. Tests (session 6)
+- NEW tests/api-docs.test.ts — 11 checks: spec validity (24 paths + key paths + engine
+  enum + audio response), /api/docs HTML, /api info payload, documented GETs non-404,
+  mini-service spec+docs, selfhost docs (spawn random port), known-voices list (9, all
+  langs, https .onnx, ids == manifest ids).
+- NEW tests/e2e-judges.sh — 32 checks ALL GREEN: 6 tabs, judges content (badges, stats,
+  card, evidence, Uʻnim, rubric, Asyl Miras, links), demo-step navigation, /api/docs
+  renders swagger container, kk→ru→uz heading switch, dropdown (lists 4+, autofill URL
+  +name, custom typing), 390px no-overflow, zero errors. (Script gotchas fixed: GNU
+  grep "\\+" is a quantifier — use plain substrings; bun/py JSON booleans print True;
+  nav-button scoping needs nav[aria-label].)
+- Full suites this session: unit/API 203/205 (only z-ai CLOUD 429 quota — documented
+  time-based), E2E 175/175 (personas 23, new-features 58, engines-v2 22, tts-engines 18,
+  voice-manager 22, judges 32). tsc src clean (fixed pre-existing ServiceWorkerRegistrar
+  useEffect-return-Timer type error), bun run lint clean.
+
+### 5. Deploy state (this session)
+- Vercel: env fixed (REMOTE_TTS_URL=onrender, NODE_ENGINE=0) — needs redeploy (below).
+- Render: srv-dccgl5i9lscs7387fifg live @ 62746035, env AYTU_LRU=1 PRELOAD_VOICES=all
+  PORT=10000, autoDeploy=commit → GitHub push redeploys it.
+- Fly.io: token NOW AVAILABLE (fm2_ team key in APIKeys.txt — previously invalid).
+  Dockerfile.fly + fly.toml + deploy/fly-start.sh ready from session 5.
+- CF: Pages landing + r2-mirror worker (19 assets, 666MB) live.
+
+### Gotchas (new, session 6)
+- Vercel v9 PATCH /env/:id silently does nothing (200 + old value) — use v10.
+- agent-browser holds stale JS chunks across reloads — `agent-browser close` + fresh
+  open is the ONLY reliable way to test fresh-bundle behavior after source edits.
+- z-ai 429 (VLM + cloud TTS) persists across ~hours; plan VLM QC + cloud checks late.
+- MultiEdit with guessed (unverified) anchor strings silently skips / partially
+  applies — grep the exact current strings first (i18n dicts bit me).

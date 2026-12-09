@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAytu } from "@/lib/store";
 import { t } from "@/lib/i18n";
+import { KNOWN_VOICES } from "@/lib/known-voices";
 import type { Lang } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -738,6 +739,7 @@ function VoiceManager({ lang, onRefreshNeeded }: { lang: Lang; onRefreshNeeded: 
   const [vname, setVname] = useState("");
   const [vengine, setVengine] = useState<"piper" | "mms">("piper");
   const [urlErr, setUrlErr] = useState("");
+  const [knownPick, setKnownPick] = useState("");
   const prevStatus = useRef<Record<string, string>>({});
   const prevIds = useRef<Set<string>>(new Set());
 
@@ -1012,34 +1014,66 @@ function VoiceManager({ lang, onRefreshNeeded }: { lang: Lang; onRefreshNeeded: 
 
         {/* install from URL form */}
         {urlOpen && (
-          <div className="grid gap-3 rounded-xl border border-dashed p-3 sm:grid-cols-[2fr_1fr_auto_auto]">
-            <div>
-              <Label className="text-xs font-bold" htmlFor="vm-url">URL (.onnx)</Label>
-              <Input id="vm-url" className="mt-1 h-8 text-xs" placeholder="https://…/voice.onnx" value={url} onChange={(e) => setUrl(e.target.value)} />
-            </div>
-            <div>
-              <Label className="text-xs font-bold" htmlFor="vm-name">{t(lang, "vmName")}</Label>
-              <Input id="vm-name" className="mt-1 h-8 text-xs" placeholder="my-kk-voice" value={vname} onChange={(e) => setVname(e.target.value)} />
-            </div>
-            <div>
-              <Label className="text-xs font-bold">{t(lang, "vmEngine") ?? "engine"}</Label>
-              <Select value={vengine} onValueChange={(v) => setVengine(v as "piper" | "mms")}>
-                <SelectTrigger className="mt-1 h-8 w-28 text-xs">
-                  <SelectValue />
+          <div className="grid gap-3 rounded-xl border border-dashed p-3">
+            {/* known models — quick pick hints (custom URL still allowed below) */}
+            <div className="grid gap-1.5">
+              <Label className="text-xs font-bold" htmlFor="vm-known">{t(lang, "vmKnownModels")}</Label>
+              <Select
+                value={knownPick}
+                onValueChange={(v) => {
+                  setKnownPick(v);
+                  if (!v) return;
+                  const kv = KNOWN_VOICES.find((k) => k.id === v);
+                  if (kv) {
+                    setUrl(kv.url);
+                    setVname(kv.id);
+                    setVengine(kv.engine);
+                    setUrlErr("");
+                  }
+                }}
+              >
+                <SelectTrigger id="vm-known" className="h-8 w-full text-xs sm:w-80">
+                  <SelectValue placeholder={t(lang, "vmKnownModels") + "…"} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="piper">piper</SelectItem>
-                  <SelectItem value="mms">mms</SelectItem>
+                  {KNOWN_VOICES.map((kv) => (
+                    <SelectItem key={kv.id} value={kv.id} className="text-xs">
+                      {kv.label} · {kv.quality} · {kv.sizeMb}MB{kv.recommended ? " ★" : ""}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              <p className="text-[11px] font-semibold text-muted-foreground">{t(lang, "vmKnownHint")}</p>
             </div>
-            <div className="flex items-end">
-              <Button id="vm-go" size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={installFromUrl}>
-                <HardDriveDownload className="size-3.5" /> {t(lang, "vmGo")}
-              </Button>
+            <div className="grid gap-3 sm:grid-cols-[2fr_1fr_auto_auto]">
+              <div>
+                <Label className="text-xs font-bold" htmlFor="vm-url">URL (.onnx)</Label>
+                <Input id="vm-url" className="mt-1 h-8 text-xs" placeholder="https://…/voice.onnx" value={url} onChange={(e) => setUrl(e.target.value)} />
+              </div>
+              <div>
+                <Label className="text-xs font-bold" htmlFor="vm-name">{t(lang, "vmName")}</Label>
+                <Input id="vm-name" className="mt-1 h-8 text-xs" placeholder="my-kk-voice" value={vname} onChange={(e) => setVname(e.target.value)} />
+              </div>
+              <div>
+                <Label className="text-xs font-bold">{t(lang, "vmEngine") ?? "engine"}</Label>
+                <Select value={vengine} onValueChange={(v) => setVengine(v as "piper" | "mms")}>
+                  <SelectTrigger className="mt-1 h-8 w-28 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="piper">piper</SelectItem>
+                    <SelectItem value="mms">mms</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-end">
+                <Button id="vm-go" size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={installFromUrl}>
+                  <HardDriveDownload className="size-3.5" /> {t(lang, "vmGo")}
+                </Button>
+              </div>
             </div>
-            {urlErr && <p className="col-span-full text-xs font-bold text-destructive">{urlErr}</p>}
-            <p className="col-span-full text-[11px] font-semibold text-muted-foreground">{t(lang, "vmFromUrlHint")}</p>
+            {urlErr && <p className="text-xs font-bold text-destructive">{urlErr}</p>}
+            <p className="text-[11px] font-semibold text-muted-foreground">{t(lang, "vmFromUrlHint")}</p>
           </div>
         )}
 

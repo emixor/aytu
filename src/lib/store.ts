@@ -12,7 +12,7 @@ import { labelOf, speakOf } from "./types";
 import { speak, type EngineId, setSpeakingListener } from "./speech";
 import { queuePreload, clearPreloadQueue } from "./preload";
 
-export type TabId = "communicator" | "parent" | "arcards" | "ttslab" | "about";
+export type TabId = "communicator" | "parent" | "arcards" | "ttslab" | "judges" | "about";
 
 export interface PhraseItem {
   symbol: SymbolDTO;
