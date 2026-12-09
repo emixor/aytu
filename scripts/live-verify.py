@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
 """Final live verification of all AYTU+ deployments."""
+import os
 import urllib.request
 import urllib.parse
 import wave
 import io
 import json
 
-def get(url, timeout=90):
-    req = urllib.request.Request(url)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.status, dict(r.headers), r.read()
+def get(url, timeout=90, tries=3):
+    last = None
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "AYTU-Verify/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, dict(r.headers), r.read()
+        except Exception as e:
+            last = e
+            import time; time.sleep(2)
+    raise last
 
 def synth(base, text, lang):
     qs = urllib.parse.urlencode({"text": text, "lang": lang})
@@ -37,7 +45,7 @@ qs = urllib.parse.urlencode({"text": "Мен Айдоссын, жақсымын!
 req = urllib.request.Request(
     "https://aytu-tts.onrender.com/api/synthesize",
     data=json.dumps({"text": "Мен Айдоссын, жақсымын!", "voice": "kk-issai", "speed": 1.0}).encode(),
-    headers={"Content-Type": "application/json"},
+    headers={"Content-Type": "application/json", "User-Agent": "AYTU-Verify/1.0"},
 )
 with urllib.request.urlopen(req, timeout=90) as r:
     body = r.read()
@@ -64,11 +72,11 @@ w = wave.open(io.BytesIO(b))
 print(f"kk via NODE engine (no Python): {s} {w.getnframes()/w.getframerate():.2f}s @{w.getframerate()}Hz engine={h.get('X-Aytu-Engine')}")
 
 print("\n=== 6. GITHUB ===")
-req = urllib.request.Request("https://api.github.com/repos/emixor/aytu")
+req = urllib.request.Request("https://api.github.com/repos/emixor/aytu", headers={"User-Agent": "AYTU-Verify/1.0", "Authorization": "Bearer " + os.environ.get("GITHUB_TOKEN", "")})
 with urllib.request.urlopen(req, timeout=20) as r:
     d = json.loads(r.read())
     print("repo:", d["full_name"], "| default:", d["default_branch"], "| size:", d["size"], "KB")
-req = urllib.request.Request("https://api.github.com/repos/emixor/aytu/releases/tags/voices-v1")
+req = urllib.request.Request("https://api.github.com/repos/emixor/aytu/releases/tags/voices-v1", headers={"User-Agent": "AYTU-Verify/1.0", "Authorization": "Bearer " + os.environ.get("GITHUB_TOKEN", "")})
 with urllib.request.urlopen(req, timeout=20) as r:
     d = json.loads(r.read())
     total = sum(a["size"] for a in d["assets"])

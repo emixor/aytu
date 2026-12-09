@@ -14,8 +14,9 @@ export function ServiceWorkerRegistrar() {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
-    if (typeof window === "undefined") return;
+    // deferred mount (lint-safe): server and first client render both null
+    const m = setTimeout(() => setMounted(true), 0);
+    if (typeof window === "undefined") return m;
     const goOffline = () => setOffline(true);
     const goOnline = () => setOffline(false);
     // defer the initial state read to avoid a synchronous setState in the effect
@@ -31,6 +32,7 @@ export function ServiceWorkerRegistrar() {
         .catch(() => setReady(false));
     }
     return () => {
+      clearTimeout(m);
       clearTimeout(t);
       window.removeEventListener("offline", goOffline);
       window.removeEventListener("online", goOnline);
