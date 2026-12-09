@@ -30,6 +30,7 @@ export const AYTU_OPENAPI = {
   servers: [
     { url: "/", description: "This deployment" },
     { url: "https://aytu-delta.vercel.app", description: "Vercel (production)" },
+    { url: "https://aytu.fly.dev", description: "Fly.io (full app + local voices)" },
     { url: "https://aytu-tts.onrender.com", description: "AYTU Voice API (TTS only, /api/synthesize)" },
   ],
   tags: [

@@ -679,3 +679,54 @@ TTS API aytu-voices.b-emir-zh.workers.dev + aytu-tts.onrender.com, landing aytu.
 - Fly.io — blocked (token lacks platform scopes/discharge); fly.toml now VALID + Dockerfile
   ready: `FLY_API_TOKEN=<valid> fly deploy --remote-only --dockerfile Dockerfile.fly`.
 - Golden path browser-verified 0 errors; api-docs 11/11; E2E 175/175 stands.
+
+## Session 7 — Fly.io live (agent-ready.md flow)
+
+### Auth (the blocker, solved)
+- Old fm2_ team keys permanently unusable: decoded macaroon shows a 3P caveat
+  (api.fly.io/aaa/v1 discharge) — machines.dev-only, never platform GraphQL.
+- Followed https://fly.io/auth.md agentic registration: POST /agent/identity
+  (service_auth, b.emir.zh@gmail.com) → user code → user approved on fly.io →
+  POST /oauth2/token (claim grant) → 24h FlyV1 fm2_ token + identity_assertion
+  (refresh via jwt-bearer grant). Stored chmod600 outside the repo. Poller +
+  scheduled continuation used to bridge the approval gap; cron deleted after.
+- NOTE: the "corrupted fly.toml" from session 6 was a phantom — the file always
+  parsed (tomllib OK); bash display mangling of [[h… / [[m… caused the misread.
+
+### Launch (app: aytu, org: emir-bakhtbek)
+- flyctl v0.5.29 via install.sh. App created `aytu` (name free), owner org
+  emir-bakhtbek (personal org "Emir Bakhtbek"; slug resolves, bogus slug 404s).
+- Volume aytu_data 3GB fra (encrypted, snapshots on). Deploy
+  `fly deploy --remote-only --ha=false` (starter-credit limits: 1 machine).
+- Machine 2860326c346248 fra, 1GB, Dockerfile.fly: Next standalone + bun
+  mini-service + python piper venv + ALL voices baked (666MB layer).
+
+### Prisma engine fix (db:false → db:true)
+- Symptom: /api/health db:false symbolCount:0, runtime error "Client generated
+  for debian-openssl-1.1.x" while runtime needs debian-openssl-3.0.x.
+- Root cause (build log): build stage (bookworm-slim, no openssl CLI) → prisma
+  native detection failed → defaulted to debian-openssl-1.1.x. Runtime stage
+  pulls openssl 3.0.22 via apt deps → demands debian-openssl-3.0.x engine.
+- Fix (3 layers): schema.prisma binaryTargets now explicit
+  [native, debian-openssl-3.0.x, debian-openssl-1.1.x, rhel-openssl-3.0.x];
+  Dockerfile.fly build stage installs openssl CLI; runtime stage REORDERED
+  (voice stack layers before the --from=build copies) so the 666MB voices
+  layer caches across app-code-only deploys (paid one re-download this
+  transition; from deploy 3 on it should cache-hit).
+
+### Verified on https://aytu.fly.dev
+- /api/health 200: {ok:true, db:true, ttsService:true, symbolCount:104}.
+- TTS 200: kk-issai 5.28s WAV, ru-irina 5.13s, uz-mms 2.05s (16kHz MMS).
+- / 200 (SSR title kk), /api/docs 200, /api/openapi 200 (24 paths).
+- Browser golden path (agent-browser, fresh session): 6 tabs render, quick
+  phrase auto-speak → 4× /api/tts 200, judges tab full, footer natural,
+  0 console errors, 0 page errors.
+- Boot logs post-fix: no prisma errors (only benign proxy startup-race lines
+  + checksum-offload WARN).
+
+### Extras
+- openapi.ts servers + Judges.tsx deploy links: added aytu.fly.dev (kk/ru/uz).
+- URL gotcha: the OpenAPI JSON route is /api/openapi (NOT /api/openapi.json —
+  404 everywhere; verified same on Vercel).
+- Starter credit: machine auto-stops 5min idle, restarts on request
+  (min_machines_running=0, auto_start=true — intentional, near-zero cost).

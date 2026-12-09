@@ -13,6 +13,13 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 
+# openssl CLI so `prisma generate` detects the correct engine target
+# (bookworm-slim ships libssl but no CLI binary; without this, prisma
+# defaults `native` to debian-openssl-1.1.x — wrong for this base image)
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
 # python for prisma enginedata? not needed — prisma ships binaries.
 COPY package.json ./
 # install WITHOUT the lockfile-unrelated scripts; prisma postinstall generates
@@ -34,13 +41,7 @@ RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash \
 
 WORKDIR /app
 
-# next standalone output (+ static assets & public)
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static/
-COPY --from=build /app/public ./public
-COPY --from=build /app/db ./db
-COPY --from=build /app/prisma ./prisma
-
+# --- layers that change RARELY come first (voice stack: ~666 MB) ---
 # mini-service (bun code + python worker + manifest)
 COPY mini-services/aytu-tts/index.ts ./mini-services/aytu-tts/index.ts
 COPY mini-services/aytu-tts/worker.py ./mini-services/aytu-tts/worker.py
@@ -78,6 +79,14 @@ for v in m['voices']:
             raise SystemExit(f"FAILED to download {f['path']}")
         print('ok', f['path'], flush=True)
 EOF
+
+# --- layers that change on EVERY app build come last (fast rebuilds) ---
+# next standalone output (+ static assets & public)
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static/
+COPY --from=build /app/public ./public
+COPY --from=build /app/db ./db
+COPY --from=build /app/prisma ./prisma
 
 ENV NODE_ENV=production \
     PORT=8080 \

@@ -2,8 +2,13 @@
 // Prisma schema — local-first child data (SQLite)
 
 generator client {
-  provider      = "prisma-client-js"
-  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+  provider = "prisma-client-js"
+  // Explicit engine targets: prisma's `native` auto-detection failed in the
+  // Docker build stage (bookworm-slim has no openssl CLI) and defaulted to
+  // debian-openssl-1.1.x, while the Fly runtime (bookworm + openssl 3.0)
+  // needs debian-openssl-3.0.x. Listing both explicitly makes the client
+  // carry every engine it could ever be asked for, on any host.
+  binaryTargets = ["native", "debian-openssl-3.0.x", "debian-openssl-1.1.x", "rhel-openssl-3.0.x"]
 }
 
 datasource db {

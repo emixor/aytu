@@ -36,6 +36,7 @@ function P(lang: Lang, kk: string, ru: string, uz: string) {
 
 const LINKS = {
   app: "https://aytu-delta.vercel.app",
+  fly: "https://aytu.fly.dev",
   github: "https://github.com/emixor/aytu",
   voiceApi: "https://aytu-tts.onrender.com",
   mirror: "https://aytu.space-z.ai",
@@ -430,6 +431,7 @@ export function Judges() {
         <CardContent className="grid gap-2 text-xs font-semibold sm:grid-cols-2">
           {[
             [P(lang, "Қолданба (негізгі деплой)", "Приложение (основной деплой)", "Ilova (asosiy deploy)"), LINKS.app],
+            [P(lang, "Қосымша деплой (Fly.io)", "Резервный деплой (Fly.io)", "Zaxira deploy (Fly.io)"), LINKS.fly],
             [P(lang, "Дауыс API (Render)", "Голосовой API (Render)", "Ovoz API (Render)"), LINKS.voiceApi],
             ["API Docs (Swagger)", "/api/docs"],
             [P(lang, "GitHub (MIT, ашық код)", "GitHub (MIT, open source)", "GitHub (MIT, ochiq kod)"), LINKS.github],
