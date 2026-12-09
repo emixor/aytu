@@ -65,7 +65,7 @@ describe("selfhost TTS API", () => {
     }
     proc = spawn("node", ["server.mjs"], {
       cwd: SELFHOST_DIR,
-      env: { ...process.env, AYTU_PORT: String(PORT), AYTU_PYTHON: "" },
+      env: { ...process.env, AYTU_PORT: String(PORT), AYTU_PYTHON: "", AYTU_NO_PYTHON: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     await waitHealthy();

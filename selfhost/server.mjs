@@ -278,6 +278,10 @@ function tryPython(bin) {
 }
 
 async function detectPython() {
+  if (process.env.AYTU_NO_PYTHON === "1") {
+    pythonInfo = { available: false, bin: null, note: "disabled (AYTU_NO_PYTHON=1)" };
+    return;
+  }
   const candidates = [
     process.env.AYTU_PYTHON,
     join(__dirname, "pyvenv/bin/python"),
@@ -512,7 +516,8 @@ async function synthesize(text, voiceId, speed) {
   if (existsSync(cachePath) && existsSync(sidecar)) {
     try {
       const meta = JSON.parse(readFileSync(sidecar, "utf-8"));
-      return { ...meta, wav: readFileSync(cachePath), key };
+      const engine = voice.engine === "mms" && !pythonInfo.available ? "node" : "local";
+      return { ...meta, engine, wav: readFileSync(cachePath), key };
     } catch {
       /* resynth */
     }
@@ -520,16 +525,19 @@ async function synthesize(text, voiceId, speed) {
   const voice = manifestById.get(voiceId) || customVoices.get(voiceId);
   if (!voice) throw new Error(`unknown voice ${voiceId}`);
   let result;
-  if (voice.engine === "mms") {
+  if (voice.engine === "mms" && !pythonInfo.available) {
+    // no python — the Node engine (onnxruntime) covers MMS voices
     if (!nodeReady()) throw new Error("node engine unavailable (npm install onnxruntime-node)");
     result = await synthNode(text, voiceId, s);
   } else {
+    // python worker handles BOTH piper and MMS voices (worker.py registry) —
+    // one process, shared LRU: avoids OOM on small instances (Render 512MB)
     const resp = await callPython({
       action: "synthesize",
       text,
       voice: voiceId,
       speed: s,
-      ...(customVoices.has(voiceId) ? { path: customVoices.get(voiceId).path, engine: "piper" } : {}),
+      ...(customVoices.has(voiceId) ? { path: customVoices.get(voiceId).path, engine: voice.engine } : {}),
     });
     if (!resp.ok) throw new Error(resp.error || "python synthesis failed");
     result = {
@@ -545,6 +553,8 @@ async function synthesize(text, voiceId, speed) {
   } catch {
     /* best effort */
   }
+  // engine tag must survive cache hits too — derive from the serving path
+  result.engine = voice.engine === "mms" && !pythonInfo.available ? "node" : "local";
   return { ...result, key };
 }
 
@@ -813,13 +823,13 @@ const server = createServer(async (req, res) => {
       sendJson(res, 202, { ok: true, downloading: true, downloadId: rec.id, voice: voiceId, percent: 0 });
       return;
     }
-    const engineReady = voice.engine === "mms" ? nodeReady() : pythonInfo.available;
+    const engineReady = voice.engine === "mms" ? nodeReady() || pythonInfo.available : pythonInfo.available;
     if (!engineReady) {
       sendJson(res, 503, {
         ok: false,
         error:
           voice.engine === "mms"
-            ? "node engine unavailable — run: npm install onnxruntime-node"
+            ? "no engine available — run: npm install onnxruntime-node (or pip install piper-tts onnxruntime numpy)"
             : "python engine unavailable — pip install piper-tts onnxruntime numpy",
       });
       return;
@@ -834,7 +844,7 @@ const server = createServer(async (req, res) => {
         "X-Aytu-Duration": String(r.duration ?? ""),
         "X-Aytu-Speed-Mode": r.speedMode ?? "server",
         "X-Aytu-Voice": voiceId,
-        "X-Aytu-Engine": voice.engine === "mms" ? "node" : "local",
+        "X-Aytu-Engine": r.engine === "node" ? "node" : "local",
       });
       res.end(r.wav);
     } catch (e) {

@@ -27,9 +27,10 @@ RUN python3 -m venv pyvenv \
   && ./pyvenv/bin/pip install --no-cache-dir --quiet --upgrade pip \
   && ./pyvenv/bin/pip install --no-cache-dir --quiet piper-tts onnxruntime numpy
 
-# preload voices at build time (fast cold starts)
-# override with: --build-arg PRELOAD_VOICES=all
-ARG PRELOAD_VOICES=kk-issai,kk-mms,uz-mms,ru-irina
+# preload voices at build time (fast cold starts + survives restarts — the
+# runtime disk is EPHEMERAL on Render free, so bake everything into the image)
+# override with: --build-arg PRELOAD_VOICES=kk-issai,kk-mms
+ARG PRELOAD_VOICES=all
 ENV PRELOAD_VOICES=${PRELOAD_VOICES}
 RUN mkdir -p voices/kk voices/uz voices/ru \
   && python3 - <<'EOF'
