@@ -666,3 +666,16 @@ TTS API aytu-voices.b-emir-zh.workers.dev + aytu-tts.onrender.com, landing aytu.
   (only z-ai cloud quota fails, documented time-based recovery).
 - Commit: fly.toml fix + live-verify.py (docs endpoints + preview mirror + landing link
   checks) + .gitignore (.vercel/) → push fec2e37..next; Render auto-deploys from it.
+
+### FINAL STATE (end of session 6)
+- GitHub emixor/aytu @ 64a7132 (fly.toml fix + live-verify extension + notes) — pushed.
+- Vercel aytu-delta.vercel.app — redeployed prod @ 64a7132; kk(kk-issai 1.8s)/ru(ru-irina)/
+  uz(uz-mms) TTS 200 via remote engine; /api/docs 200 (24 paths).
+- Render aytu-tts.onrender.com — auto-deploy 64a7132 LIVE; 9/9 voices, piper+node ready,
+  kk-issai high 1.5s; /api/docs 200 (8 paths).
+- Live beta mirror preview-chat-cf1d39df…space-z.ai — health 200, LOCAL kk-issai 2.6s.
+- CF Pages aytu.pages.dev — landing 200 with docs + judges links.
+- R2 aytu-voices.b-emir-zh.workers.dev — manifest + 19 assets 666MB reachable.
+- Fly.io — blocked (token lacks platform scopes/discharge); fly.toml now VALID + Dockerfile
+  ready: `FLY_API_TOKEN=<valid> fly deploy --remote-only --dockerfile Dockerfile.fly`.
+- Golden path browser-verified 0 errors; api-docs 11/11; E2E 175/175 stands.
