@@ -58,9 +58,37 @@ print("manifest file fetch:", s, len(b), "bytes")
 s, h, b = get("https://aytu-voices.b-emir-zh.workers.dev/kk/mms-kaz.onnx")
 print("kk/mms-kaz.onnx (path):", s, f"{len(b)/1e6:.1f} MB")
 
+print("\n=== 3b. PUBLIC API DOCS (all layers) ===")
+for base, name in [
+    ("https://aytu-delta.vercel.app", "Vercel app"),
+    ("https://aytu-tts.onrender.com", "Render voice API"),
+    ("http://localhost:3000", "sandbox"),
+]:
+    s2, h2, b2 = get(f"{base}/api/docs")
+    ok_html = b"swagger" in b2.lower()
+    s3, h3, b3 = get(f"{base}/api/openapi" if "vercel" in base or base.startswith("http://localhost") else f"{base}/api/openapi.json")
+    try:
+        spec = json.loads(b3)
+        paths = len(spec.get("paths", {}))
+    except Exception:
+        paths = -1
+    print(f"{name}: docs={s2} html-swagger={ok_html} openapi-paths={paths}")
+
+print("\n=== 3c. LIVE BETA MIRROR (preview URL — local TTS always on) ===")
+PREVIEW = "https://preview-chat-cf1d39df-7e8a-463c-ba09-74728ed170c7.space-z.ai"
+try:
+    s4, h4, b4 = get(f"{PREVIEW}/api/health", timeout=45)
+    d4 = json.loads(b4)
+    print("health:", s4, "| ttsService:", d4.get("ttsService"))
+    print(synth(PREVIEW, "Сәлем! Мен АЙТУ-ның дауысымын.", "kk"))
+except Exception as e:
+    print("preview unreachable:", e)
+
 print("\n=== 4. CLOUDFLARE PAGES (aytu.pages.dev) ===")
 s, h, b = get("https://aytu.pages.dev")
-print("landing:", s, "| AYTU" in b.decode(errors="ignore") and "content OK" or "content check")
+txt = b.decode(errors="ignore")
+print("landing:", s, "|", "content OK" if "AYTU" in txt else "content FAIL",
+      "| docs link:", "api/docs" in txt, "| judges link:", "tab=judges" in txt)
 
 print("\n=== 5. SANDBOX / Z.ai (localhost:3000) ===")
 s, h, b = get("http://localhost:3000/api/health")

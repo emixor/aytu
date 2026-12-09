@@ -72,3 +72,4 @@ __pycache__/
 tool-results/
 scratch*
 *.tsbuildinfo
+.vercel/

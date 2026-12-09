@@ -641,3 +641,28 @@ TTS API aytu-voices.b-emir-zh.workers.dev + aytu-tts.onrender.com, landing aytu.
 - z-ai 429 (VLM + cloud TTS) persists across ~hours; plan VLM QC + cloud checks late.
 - MultiEdit with guessed (unverified) anchor strings silently skips / partially
   applies — grep the exact current strings first (i18n dicts bit me).
+
+### Session 6 — final wrap (post-z-ai-skip)
+- Re-uploaded AYTU_Initial.zip rescanned: same materials as before (judging report,
+  guidelines, masterplan PDF/XLSX, one-shot prompt MD, GLM pdf). XLSX sheets = Summary/
+  Defect_Register/Killer_Features/Build_Schedule/Q_A_Prep/Submission_Checklist — planning
+  doc only, judges-tab content already covers its substance. No code changes needed.
+- Fly.io RE-TRIED with both fm2_ team keys from APIKeys.txt: machines.dev API auth OK but
+  NO app exists; app creation needs platform GraphQL scopes the token lacks
+  ("missing third-party discharge tokens" on fly deploy; 401 on apps list). STILL BLOCKED
+  account-side. BUT found+fixed real bug: fly.toml was corrupted (truncated headers
+  `ttp_service]`/`[ounts]]`) — rewritten cleanly, now validates ("✓ Configuration is
+  valid") and would deploy the moment a valid token arrives. Dockerfile.fly unchanged.
+- Golden-path browser verification (fresh session, ALL PASS, 0 console errors):
+  6 tabs render; communicator phrase build (Қалаймын+Бітті → АЙТУ enabled) + /api/tts
+  200 audio/wav kk; /api/health ok ttsService:true 104 symbols; judges tab full (stats,
+  card, evidence, Uʻnim, rubric, pilot, links); Sound Lab 9/9 voices sha256-verified;
+  URL installer dropdown lists known models → auto-fills URL+name+engine; kk→ru switch;
+  390px no horizontal overflow; sticky 60px bottom nav + footer pushed naturally;
+  desktop no overflow. agent-browser viewport syntax: `set viewport 390 844` (NOT
+  `viewport`/`set-viewport`).
+- z-ai ASR/VLM heavy tests SKIPPED per user (429 quota; cloud engine shares the pool).
+- Final suites: api-docs 11/11. E2E 175/175 + unit 203/205 stand from earlier in session
+  (only z-ai cloud quota fails, documented time-based recovery).
+- Commit: fly.toml fix + live-verify.py (docs endpoints + preview mirror + landing link
+  checks) + .gitignore (.vercel/) → push fec2e37..next; Render auto-deploys from it.
