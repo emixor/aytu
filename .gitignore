@@ -56,6 +56,12 @@ server.log
 # AYTU+ — large binaries & local artifacts (download via scripts, see README)
 mini-services/aytu-tts/voices/
 mini-services/aytu-tts/cache/
+mini-services/aytu-tts/.venv/
+mini-services/aytu-tts/.tmp/
+selfhost/voices/
+selfhost/cache/
+selfhost/node_modules/
+selfhost/pyvenv/
 tts-voices/
 tts-test/
 qoldau-docs/
@@ -63,3 +69,6 @@ upload/
 *.wav
 *.onnx
 __pycache__/
+tool-results/
+scratch*
+*.tsbuildinfo

@@ -2,10 +2,16 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  // Ship the SQLite db file into the serverless bundle (Vercel /tmp bootstrap)
+  // Ship the SQLite db file + the voice manifest + the wasm runtime into the
+  // server bundle (Vercel /tmp bootstrap, node TTS engine)
   outputFileTracingIncludes: {
     "/**": ["./db/**"],
+    "/api/tts": ["./mini-services/aytu-tts/voices.json", "./node_modules/onnxruntime-web/**"],
+    "/api/voices": ["./mini-services/aytu-tts/voices.json", "./node_modules/onnxruntime-web/**"],
   },
+  // wasm/native packages must NOT be bundled — resolve from node_modules at
+  // runtime (otherwise Turbopack/webpack break the ort loader paths)
+  serverExternalPackages: ["onnxruntime-web", "onnxruntime-node"],
   typescript: {
     ignoreBuildErrors: true,
   },

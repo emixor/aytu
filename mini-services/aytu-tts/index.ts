@@ -149,8 +149,11 @@ let pythonBin = "";
 
 const PY_CANDIDATES: string[] = [
   process.env.AYTU_PYTHON || "",
-  "/home/z/.venv/bin/python",
+  // project-local venv FIRST — lives inside /my-project so environment
+  // re-provisions can never wipe it (the /home/z/.venv shared venv can be)
   join(__dirname, ".venv/bin/python"),
+  join(__dirname, "pyvenv/bin/python"),
+  "/home/z/.venv/bin/python",
   "python3",
 ].filter(Boolean);
 
@@ -177,7 +180,8 @@ async function ensureDeps(): Promise<void> {
     }
   }
   // No python with deps — repair a venv in the background.
-  const venvDir = existsSync("/home/z/.venv") ? "/home/z/.venv" : join(__dirname, ".venv");
+  // Repair target: ALWAYS the project-local venv (survives re-provisions).
+  const venvDir = join(__dirname, ".venv");
   depsState = "installing";
   console.log(`[aytu-tts] python deps missing — installing into ${venvDir} (background)`);
   const script = `python3 -m venv '${venvDir}' 2>/dev/null; '${venvDir}/bin/pip' install -q --upgrade pip piper-tts onnxruntime numpy 2>&1 | tail -5; echo PIP_EXIT_$?`;

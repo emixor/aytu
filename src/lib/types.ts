@@ -39,6 +39,7 @@ export interface ProfileDTO {
   voiceEngine: string;
   voiceId: string;
   speed: number;
+  customTtsUrl?: string;
   shareCode: string;
   isShared: boolean;
 }

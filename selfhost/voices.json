@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-09T07:57:41.021Z",
+  "r2Base": "https://aytu-voices.b-emir-zh.workers.dev",
+  "ghBase": "https://github.com/emixor/aytu/releases/download/voices-v1",
+  "voices": [
+    {
+      "id": "kk-issai",
+      "engine": "piper",
+      "lang": "kk",
+      "name": "Issai — Kazakh (high)",
+      "gender": "female",
+      "tier": "high",
+      "license": "ISSAI Kazakh TTS dataset (NU ISSAI), piper-voices",
+      "sizeBytes": 127868616,
+      "files": [
+        {
+          "path": "kk/kk_KZ-issai-high.onnx",
+          "size": 127864258,
+          "sha256": "4dee767c893e8535da821447d12cb030e3569e11254c14030a1da5d8b2222c16",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/issai/high/kk_KZ-issai-high.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/kk_KZ-issai-high.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/kk_KZ-issai-high.onnx"
+            }
+          ]
+        },
+        {
+          "path": "kk/kk_KZ-issai-high.onnx.json",
+          "size": 4358,
+          "sha256": "eb145ac8712b87beda9f0266e95b98cad76acce89d4626cd8b1408234e9842f0",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/issai/high/kk_KZ-issai-high.onnx.json"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/kk_KZ-issai-high.onnx.json"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/kk_KZ-issai-high.onnx.json"
+            }
+          ]
+        }
+      ],
+      "recommended": true,
+      "previewUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/issai/high/samples/speaker_0.mp3"
+    },
+    {
+      "id": "kk-raya",
+      "engine": "piper",
+      "lang": "kk",
+      "name": "Raya — Kazakh (x_low)",
+      "gender": "female",
+      "tier": "x_low",
+      "license": "rhasspy/piper-voices kk_KZ raya (x_low)",
+      "sizeBytes": 28134958,
+      "files": [
+        {
+          "path": "kk/kk_KZ-raya-x_low.onnx",
+          "size": 28130791,
+          "sha256": "75552af00254baee9f85b976877e039f9530ea86ddb83d70262b72925785a0aa",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/raya/x_low/kk_KZ-raya-x_low.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/kk_KZ-raya-x_low.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/kk_KZ-raya-x_low.onnx"
+            }
+          ]
+        },
+        {
+          "path": "kk/kk_KZ-raya-x_low.onnx.json",
+          "size": 4167,
+          "sha256": "b8a239282afd4094e19a1aab0d44623e3bc4c7b4150d57c39ce972193c9e70e3",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/raya/x_low/kk_KZ-raya-x_low.onnx.json"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/kk_KZ-raya-x_low.onnx.json"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/kk_KZ-raya-x_low.onnx.json"
+            }
+          ]
+        }
+      ],
+      "recommended": true,
+      "previewUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/raya/x_low/samples/speaker_0.mp3"
+    },
+    {
+      "id": "kk-iseke",
+      "engine": "piper",
+      "lang": "kk",
+      "name": "Iseke — Kazakh (x_low)",
+      "gender": "female",
+      "tier": "x_low",
+      "license": "rhasspy/piper-voices kk_KZ iseke (x_low)",
+      "sizeBytes": 28134959,
+      "files": [
+        {
+          "path": "kk/kk_KZ-iseke-x_low.onnx",
+          "size": 28130791,
+          "sha256": "dcf526e1c089823c9f896f8f7fddd9b05d538752e139c8a2b4cf4fba41c9715c",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/iseke/x_low/kk_KZ-iseke-x_low.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/kk_KZ-iseke-x_low.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/kk_KZ-iseke-x_low.onnx"
+            }
+          ]
+        },
+        {
+          "path": "kk/kk_KZ-iseke-x_low.onnx.json",
+          "size": 4168,
+          "sha256": "7af909edcbec3d595cb8cfb810dbf19ea3d6bed5edc18ed9e5ed80631fd5e3a9",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/iseke/x_low/kk_KZ-iseke-x_low.onnx.json"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/kk_KZ-iseke-x_low.onnx.json"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/kk_KZ-iseke-x_low.onnx.json"
+            }
+          ]
+        }
+      ],
+      "recommended": true,
+      "previewUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/kk/kk_KZ/iseke/x_low/samples/speaker_0.mp3"
+    },
+    {
+      "id": "kk-mms",
+      "engine": "mms",
+      "lang": "kk",
+      "name": "MMS Kazakh (facebook, ONNX)",
+      "gender": "female",
+      "tier": "facebook-mms",
+      "license": "CC-BY-NC-4.0 (Meta MMS), ONNX export davron112",
+      "sizeBytes": 114290697,
+      "files": [
+        {
+          "path": "kk/mms-kaz.onnx",
+          "size": 114290451,
+          "sha256": "4a94416395ca51a9503a6fd1a2db38065c253b3703a21476e6a5033ca9bf28fb",
+          "sources": [
+            {
+              "url": "https://huggingface.co/davron112/mms-tts-kaz-onnx/resolve/main/onnx/model.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/mms-kaz.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/mms-kaz.onnx"
+            }
+          ]
+        },
+        {
+          "path": "kk/mms-kaz-tokens.txt",
+          "size": 246,
+          "sha256": "d67c7f92c2ad572919a66a58e8fc9359429394b1d1832201ddf5b64c6bd839a3",
+          "sources": [
+            {
+              "url": "https://huggingface.co/davron112/mms-tts-kaz-onnx/resolve/main/vocab.json",
+              "transform": "vocab-to-tokens"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/mms-kaz-tokens.txt"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/kk/mms-kaz-tokens.txt"
+            }
+          ]
+        }
+      ],
+      "recommended": true
+    },
+    {
+      "id": "ru-irina",
+      "engine": "piper",
+      "lang": "ru",
+      "name": "Irina — Russian (medium)",
+      "gender": "female",
+      "tier": "medium",
+      "license": "ru_RU irina (piper-voices)",
+      "sizeBytes": 63228126,
+      "files": [
+        {
+          "path": "ru/ru_RU-irina-medium.onnx",
+          "size": 63221984,
+          "sha256": "4b728cb782e535c3042df35a7f29c08a720e72ceb3ad681d5bc786db4011fadd",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-irina-medium.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-irina-medium.onnx"
+            }
+          ]
+        },
+        {
+          "path": "ru/ru_RU-irina-medium.onnx.json",
+          "size": 6142,
+          "sha256": "f525573fbc96f2f8c07cb4a1299496bd1aee3b807c81a27f408a6a282310491f",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-irina-medium.onnx.json"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-irina-medium.onnx.json"
+            }
+          ]
+        }
+      ],
+      "recommended": true,
+      "previewUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/samples/speaker_0.mp3"
+    },
+    {
+      "id": "ru-denis",
+      "engine": "piper",
+      "lang": "ru",
+      "name": "Denis — Russian (medium)",
+      "gender": "male",
+      "tier": "medium",
+      "license": "ru_RU denis (piper-voices)",
+      "sizeBytes": 63228180,
+      "files": [
+        {
+          "path": "ru/ru_RU-denis-medium.onnx",
+          "size": 63221984,
+          "sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-denis-medium.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-denis-medium.onnx"
+            }
+          ]
+        },
+        {
+          "path": "ru/ru_RU-denis-medium.onnx.json",
+          "size": 6196,
+          "sha256": "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-denis-medium.onnx.json"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-denis-medium.onnx.json"
+            }
+          ]
+        }
+      ],
+      "previewUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/samples/speaker_0.mp3"
+    },
+    {
+      "id": "ru-dmitri",
+      "engine": "piper",
+      "lang": "ru",
+      "name": "Dmitri — Russian (medium)",
+      "gender": "male",
+      "tier": "medium",
+      "license": "ru_RU dmitri (piper-voices)",
+      "sizeBytes": 63228181,
+      "files": [
+        {
+          "path": "ru/ru_RU-dmitri-medium.onnx",
+          "size": 63221984,
+          "sha256": "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-dmitri-medium.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-dmitri-medium.onnx"
+            }
+          ]
+        },
+        {
+          "path": "ru/ru_RU-dmitri-medium.onnx.json",
+          "size": 6197,
+          "sha256": "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-dmitri-medium.onnx.json"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-dmitri-medium.onnx.json"
+            }
+          ]
+        }
+      ],
+      "previewUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/samples/speaker_0.mp3"
+    },
+    {
+      "id": "ru-ruslan",
+      "engine": "piper",
+      "lang": "ru",
+      "name": "Ruslan — Russian (medium)",
+      "gender": "male",
+      "tier": "medium",
+      "license": "ru_RU ruslan (piper-voices)",
+      "sizeBytes": 63206176,
+      "files": [
+        {
+          "path": "ru/ru_RU-ruslan-medium.onnx",
+          "size": 63201294,
+          "sha256": "72a5f88e0b20928064eb45d88e1daa21f8af62d18613580d32cbb4aed48dcf7f",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-ruslan-medium.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-ruslan-medium.onnx"
+            }
+          ]
+        },
+        {
+          "path": "ru/ru_RU-ruslan-medium.onnx.json",
+          "size": 4882,
+          "sha256": "706a4fb17bc304abd07809b552deae615e64dcbffbfbd09854ba37ca59e88117",
+          "sources": [
+            {
+              "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx.json"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/ru_RU-ruslan-medium.onnx.json"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/ru/ru_RU-ruslan-medium.onnx.json"
+            }
+          ]
+        }
+      ],
+      "previewUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/ruslan/medium/samples/speaker_0.mp3"
+    },
+    {
+      "id": "uz-mms",
+      "engine": "mms",
+      "lang": "uz",
+      "name": "MMS Uzbek Cyrillic (facebook, ONNX)",
+      "gender": "female",
+      "tier": "facebook-mms",
+      "license": "CC-BY-NC-4.0 (Meta MMS), ONNX export davron112",
+      "sizeBytes": 114292240,
+      "files": [
+        {
+          "path": "uz/mms-uzb-cyrillic.onnx",
+          "size": 114291987,
+          "sha256": "13800c7f9d6abce31c7471e5677576a9cbd97e895825d42e0a716d28172d0a68",
+          "sources": [
+            {
+              "url": "https://huggingface.co/davron112/mms-tts-uzb-cyrl-onnx/resolve/main/onnx/model.onnx"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/mms-uzb-cyrillic.onnx"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/uz/mms-uzb-cyrillic.onnx"
+            }
+          ]
+        },
+        {
+          "path": "uz/mms-uzb-tokens.txt",
+          "size": 253,
+          "sha256": "b43811587eac9d4c4da4d64e079c5ab0e3ad7163115fbeafde9cdffc6133a9b2",
+          "sources": [
+            {
+              "url": "https://huggingface.co/davron112/mms-tts-uzb-cyrl-onnx/resolve/main/vocab.json",
+              "transform": "vocab-to-tokens"
+            },
+            {
+              "url": "https://github.com/emixor/aytu/releases/download/voices-v1/mms-uzb-tokens.txt"
+            },
+            {
+              "url": "https://aytu-voices.b-emir-zh.workers.dev/uz/mms-uzb-tokens.txt"
+            }
+          ]
+        }
+      ],
+      "recommended": true
+    }
+  ]
+}

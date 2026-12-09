@@ -22,10 +22,10 @@
 import type { Lang } from "./types";
 import { SPEED_UNBAKED_ENGINES } from "./tts-providers";
 
-export type EngineId = "auto" | "local" | "browser" | "cloud" | "cartesia" | "deepgram" | "gtranslate";
+export type EngineId = "auto" | "local" | "node" | "remote" | "browser" | "cloud" | "cartesia" | "deepgram" | "gtranslate";
 
-/** Engine ids accepted by POST /api/tts (UI validation / passthrough). */
-export const SERVER_ENGINE_IDS = ["auto", "local", "cloud", "cartesia", "deepgram", "gtranslate"] as const;
+/** Engine ids accepted by /api/tts (UI validation / passthrough). */
+export const SERVER_ENGINE_IDS = ["auto", "local", "node", "remote", "cloud", "cartesia", "deepgram", "gtranslate"] as const;
 export type ServerEngineId = (typeof SERVER_ENGINE_IDS)[number];
 
 /** Named cloud provider engines handled client-side via the server proxy. */
@@ -158,19 +158,18 @@ export async function fetchServerAudio(text: string, opts: FetchAudioOpts): Prom
 
   const p = (async () => {
     // engine mapping preserved: cloud -> cloud, named engines pass through
-    // verbatim, everything else (auto/local/browser/undefined) -> local
+    // verbatim, everything else (auto/local/node/remote/browser/undefined) -> local
     const engine = serverEngineOf(opts.engine);
-    const res = await fetch("/api/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text,
-        lang: opts.lang,
-        voice: opts.voice || undefined,
-        speed: opts.speed ?? 1,
-        engine,
-      }),
+    // GET (not POST): responses are immutable + ETag'd → the browser HTTP
+    // cache and the service worker reuse them offline without a server.
+    const qs = new URLSearchParams({
+      text,
+      lang: opts.lang,
+      speed: String(opts.speed ?? 1),
+      engine,
     });
+    if (opts.voice) qs.set("voice", opts.voice);
+    const res = await fetch(`/api/tts?${qs.toString()}`, { method: "GET" });
     if (!res.ok) {
       throw new Error(`tts failed: ${res.status}`);
     }
@@ -190,9 +189,51 @@ export async function fetchServerAudio(text: string, opts: FetchAudioOpts): Prom
   }
 }
 
-/** Map a client EngineId to the engine value sent to POST /api/tts. */
+// ---------------------------------------------------------------------------
+// Custom / self-hosted aytu-tts API (direct browser fetch — works with
+// localhost / LAN endpoints the server cannot reach; CORS is open on the
+// selfhost server). Protocol: POST {base}/api/synthesize -> audio/wav.
+// ---------------------------------------------------------------------------
+
+export async function fetchCustomAudio(base: string, text: string, opts: FetchAudioOpts): Promise<ServerAudio> {
+  const engine: ServerEngineId = "remote";
+  const key = `custom|${base}|${audioKey(text, opts.lang, opts)}`;
+  const cached = audioCache.get(key);
+  if (cached) return Promise.resolve({ url: cached, servedEngine: "remote" });
+  const existing = inflight.get(key);
+  if (existing) return existing;
+
+  const p = (async () => {
+    const res = await fetch(`${base.replace(/\/+$/, "")}/api/synthesize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        voice: opts.voice || undefined,
+        speed: opts.speed ?? 1,
+      }),
+    });
+    if (!res.ok) throw new Error(`custom tts failed: ${res.status}`);
+    const speedMode: "server" | "client" = res.headers.get("X-Aytu-Speed-Mode") === "client" ? "client" : "server";
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    audioCache.set(key, url);
+    return { url, servedEngine: "remote", speedMode };
+  })();
+
+  inflight.set(key, p);
+  try {
+    return await p;
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+/** Map a client EngineId to the engine value sent to /api/tts. */
 function serverEngineOf(engine: EngineId | undefined): ServerEngineId {
   if (engine === "cloud") return "cloud";
+  if (engine === "remote") return "remote";
+  if (engine === "node") return "node";
   if (isNamedEngine(engine)) return engine;
   return "local"; // auto | local | browser | undefined (browser stays mapped to local on the server call — preserved)
 }
@@ -246,6 +287,9 @@ export interface SpeakOpts {
   engine: EngineId;
   speed?: number;
   voiceId?: string;
+  /** custom / self-hosted aytu-tts API base URL (profile.customTtsUrl) —
+   *  when set it is tried FIRST (browser-direct, supports localhost/LAN) */
+  customUrl?: string;
   /** track usage event (optional, done by caller) */
 }
 
@@ -254,9 +298,34 @@ export async function speak(text: string, opts: SpeakOpts): Promise<void> {
   if (!text_) return;
   const speed = opts.speed ?? 1;
 
-  const tryLocal = async () => {
-    const { url, speedMode } = await fetchServerAudio(text_, { lang: opts.lang, speed, voice: opts.voiceId });
+  const playServer = async (engine?: EngineId) => {
+    const { url, speedMode } = await fetchServerAudio(text_, {
+      lang: opts.lang,
+      speed,
+      voice: opts.voiceId,
+      engine,
+    });
     await speakBlobUrl(url, speedMode === "client" ? speed : 1);
+  };
+  const tryCustom = async () => {
+    if (!opts.customUrl) throw new Error("no custom url");
+    const { url, speedMode } = await fetchCustomAudio(opts.customUrl, text_, {
+      lang: opts.lang,
+      speed,
+      voice: opts.voiceId,
+    });
+    await speakBlobUrl(url, speedMode === "client" ? speed : 1);
+  };
+  const tryLocal = async () => {
+    if (opts.customUrl) {
+      try {
+        await tryCustom();
+        return;
+      } catch {
+        /* fall through to the server chain */
+      }
+    }
+    await playServer("local");
   };
   const tryCloud = async () => {
     const { url, speedMode } = await fetchServerAudio(text_, { lang: opts.lang, speed, engine: "cloud", voice: opts.voiceId });
@@ -279,10 +348,27 @@ export async function speak(text: string, opts: SpeakOpts): Promise<void> {
 
   switch (opts.engine) {
     case "local":
+    case "node":
       try {
         await tryLocal();
       } catch {
         await tryBrowser();
+      }
+      return;
+    case "remote":
+      // explicit remote engine: custom URL direct first, then server proxy
+      try {
+        await tryCustom();
+      } catch {
+        try {
+          await playServer("remote");
+        } catch {
+          try {
+            await tryLocal();
+          } catch {
+            await tryBrowser();
+          }
+        }
       }
       return;
     case "cloud":

@@ -19,11 +19,13 @@ import {
   AudioWaveform,
   BadgeCheck,
   Cloud,
+  Cpu,
   Gauge,
   HardDriveDownload,
   Laptop,
   Loader2,
   Play,
+  Plug,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -110,6 +112,10 @@ export function TtsLab() {
   const [browserVoiceNames, setBrowserVoiceNames] = useState<string[]>([]);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [chains, setChains] = useState<Record<string, string[]>>({});
+  const [nodeInfo, setNodeInfo] = useState<{ available: boolean; voices: { id: string; name: string; lang: string; available: boolean }[] } | null>(null);
+  const [remoteInfo, setRemoteInfo] = useState<{ url: string; source: string | null }>({ url: "", source: null });
+  const [customInput, setCustomInput] = useState("");
+  const [apiTest, setApiTest] = useState<{ state: "idle" | "testing" | "ok" | "fail"; msg?: string }>({ state: "idle" });
   const [lastServed, setLastServed] = useState<Record<string, string>>({});
   const [text, setText] = useState(SAMPLES.kk);
   const [speed, setSpeed] = useState(1);
@@ -128,9 +134,16 @@ export function TtsLab() {
         setLocalUp(!!d.localServiceUp);
         setEngines(d.engines ?? []);
         setChains(d.chains ?? {});
+        setNodeInfo(d.node ?? null);
+        setRemoteInfo(d.remote ?? { url: "", source: null });
       })
       .catch(() => setLocalUp(false));
   }, []);
+
+  // keep the custom-API input in sync with the saved profile
+  useEffect(() => {
+    if (profile?.customTtsUrl !== undefined) setCustomInput(profile.customTtsUrl || "");
+  }, [profile?.customTtsUrl]);
 
   useEffect(() => {
     setText(SAMPLES[lang]);
@@ -206,6 +219,70 @@ export function TtsLab() {
       audio.onended = () => setPlaying(null);
     } catch {
       setPlaying(null);
+    }
+  };
+
+  /** Play a sample through the Python-free in-process Node engine (MMS). */
+  const playNode = async (voiceId: string) => {
+    const key = `node-${voiceId}`;
+    setPlaying(key);
+    const t0 = performance.now();
+    try {
+      const res = await fetch(`/api/tts?text=${encodeURIComponent(text)}&lang=${lang}&voice=${voiceId}&speed=${speed}&engine=node`);
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      setLatency((l) => ({ ...l, [key]: Math.round(performance.now() - t0) }));
+      const url = URL.createObjectURL(blob);
+      audioRef.current?.pause();
+      const audio = new Audio(url);
+      if (res.headers.get("X-Aytu-Speed-Mode") === "client" && speed !== 1) audio.playbackRate = speed;
+      audioRef.current = audio;
+      await audio.play();
+      audio.onended = () => setPlaying(null);
+    } catch {
+      setPlaying(null);
+    }
+  };
+
+  /** Test a custom/self-hosted aytu-tts API URL (health + voices). */
+  const testCustomApi = async () => {
+    const url = customInput.trim();
+    if (!/^https?:\/\/.+/i.test(url)) {
+      setApiTest({ state: "fail", msg: "http(s)://" });
+      return;
+    }
+    setApiTest({ state: "testing" });
+    try {
+      const res = await fetch("/api/voices/remote-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const d = await res.json();
+      if (d.ok) {
+        setApiTest({ state: "ok", msg: d.voiceCount !== undefined ? `${d.voiceCount} ✓` : "✓" });
+      } else {
+        setApiTest({ state: "fail", msg: d.error || "—" });
+      }
+    } catch {
+      setApiTest({ state: "fail", msg: "—" });
+    }
+  };
+
+  /** Save / clear the custom API URL on the profile. */
+  const saveCustomApi = async (clear = false) => {
+    const value = clear ? "" : customInput.trim();
+    if (!clear && !/^https?:\/\/.+/i.test(value)) {
+      setApiTest({ state: "fail", msg: "http(s)://" });
+      return;
+    }
+    try {
+      await updateProfile({ customTtsUrl: value });
+      setCustomInput(value);
+      setApiTest({ state: "idle" });
+      toast({ title: t(lang, "customApiSaved") });
+    } catch {
+      toast({ title: t(lang, "error"), variant: "destructive" });
     }
   };
 
@@ -418,6 +495,114 @@ export function TtsLab() {
                 />
               );
             })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Python-free Node engine (MMS kk/uz, in-process) */}
+      <Card className="mt-4">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Cpu className="size-4 text-primary" /> Node · {t(lang, "engineNode")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="mb-3 text-sm text-muted-foreground">{t(lang, "ttsNodeHint")}</p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {(nodeInfo?.voices ?? []).map((v) => {
+              const key = `node-${v.id}`;
+              const forLang = v.lang === lang;
+              const usable = !!nodeInfo?.available && (forLang || v.available);
+              return (
+                <VoiceCard
+                  key={key}
+                  icon={<Cpu className="size-5" />}
+                  title={v.name}
+                  subtitle={`${t(lang, "ttsNodeHint")}`}
+                  playing={playing === key}
+                  latency={latency[key]}
+                  onPlay={() => playNode(v.id)}
+                  disabled={!usable}
+                  badge={
+                    <Badge variant="outline" className="gap-1.5">
+                      <Cpu className="size-3" /> node · {v.lang}
+                    </Badge>
+                  }
+                  meta={v.available ? "✓ onnxruntime-web" : "…"}
+                  lang={lang}
+                  muted={!usable}
+                />
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* custom / self-hosted aytu-tts-compatible API */}
+      <Card className="mt-4">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Plug className="size-4 text-primary" /> {t(lang, "customApiTitle")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">{t(lang, "customApiDesc")}</p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="aytu-custom-api-url"
+              value={customInput}
+              onChange={(e) => setCustomInput(e.target.value)}
+              placeholder={t(lang, "customApiPlaceholder")}
+              inputMode="url"
+              autoComplete="off"
+              className="flex-1"
+            />
+            <Button
+              id="aytu-custom-api-test"
+              variant="outline"
+              onClick={testCustomApi}
+              disabled={apiTest.state === "testing" || !customInput.trim()}
+              className="shrink-0"
+            >
+              {apiTest.state === "testing" ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="size-4" />
+              )}
+              {apiTest.state === "testing" ? t(lang, "customApiTesting") : t(lang, "customApiTest")}
+            </Button>
+            <Button
+              id="aytu-custom-api-save"
+              onClick={() => saveCustomApi(false)}
+              disabled={!customInput.trim()}
+              className="shrink-0"
+            >
+              {t(lang, "save")}
+            </Button>
+            {profile?.customTtsUrl ? (
+              <Button id="aytu-custom-api-clear" variant="ghost" onClick={() => saveCustomApi(true)} className="shrink-0">
+                {t(lang, "customApiClear")}
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {apiTest.state === "ok" && (
+              <Badge className="gap-1 font-bold" style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}>
+                <BadgeCheck className="size-3" /> {t(lang, "customApiOk")} {apiTest.msg ?? ""}
+              </Badge>
+            )}
+            {apiTest.state === "fail" && (
+              <Badge variant="destructive" className="gap-1 font-bold">
+                ✗ {t(lang, "customApiFail")} {apiTest.msg ?? ""}
+              </Badge>
+            )}
+            {remoteInfo.source === "env" && (
+              <Badge variant="secondary" className="font-bold">
+                {t(lang, "engineRemote")}: {remoteInfo.url}
+              </Badge>
+            )}
+            <span>{t(lang, "customApiDirectNote")}</span>
+            <span>· {t(lang, "customApiSetupHint")}</span>
           </div>
         </CardContent>
       </Card>

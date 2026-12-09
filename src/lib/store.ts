@@ -148,6 +148,7 @@ const engineOf = (p: ProfileDTO | null): EngineId =>
   (p?.voiceEngine as EngineId) || "auto";
 const speedOf = (p: ProfileDTO | null): number => p?.speed ?? 1;
 const voiceOf = (p: ProfileDTO | null): string | undefined => p?.voiceId || undefined;
+const customUrlOf = (p: ProfileDTO | null): string | undefined => p?.customTtsUrl || undefined;
 
 function trackEvent(type: string, payload: { symbolId?: string; text?: string }, lang: Lang) {
   fetch("/api/usage", {
@@ -288,6 +289,7 @@ export const useAytu = create<AytuState>((set, get) => ({
           engine: engineOf(profile),
           speed: speedOf(profile),
           voiceId: voiceOf(profile),
+          customUrl: customUrlOf(profile),
         });
       }
       const flat = selected.map((s, i) => speakOf(s, selectedLangs[i] ?? lang)).join(" ");
@@ -303,6 +305,7 @@ export const useAytu = create<AytuState>((set, get) => ({
         engine: engineOf(profile),
         speed: speedOf(profile),
         voiceId: voiceOf(profile),
+        customUrl: customUrlOf(profile),
       });
     }
     get().checkMilestone();
@@ -334,6 +337,7 @@ export const useAytu = create<AytuState>((set, get) => ({
       engine: engineOf(profile),
       speed: speedOf(profile),
       voiceId: voiceOf(profile),
+      customUrl: customUrlOf(profile),
     });
     get().checkMilestone();
   },
@@ -347,6 +351,7 @@ export const useAytu = create<AytuState>((set, get) => ({
       engine: engineOf(profile),
       speed: speedOf(profile),
       voiceId: voiceOf(profile),
+      customUrl: customUrlOf(profile),
     });
     get().checkMilestone();
   },
@@ -398,6 +403,7 @@ export const useAytu = create<AytuState>((set, get) => ({
         engine: engineOf(profile),
         speed: speedOf(profile),
         voiceId: voiceOf(profile),
+        customUrl: customUrlOf(profile),
       });
     }
   },

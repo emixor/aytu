@@ -118,9 +118,11 @@ model Profile {
   avatar      String   @default("🧒")
   language    String   @default("kk") // kk | ru | uz
   // TTS settings
-  voiceEngine String   @default("auto") // auto | piper | browser | cloud
+  voiceEngine String   @default("auto") // auto | local | node | remote | browser | cloud | cartesia | deepgram | gtranslate
   voiceId     String   @default("")
   speed       Float    @default(1.0) // 0.5 - 1.5
+  // Custom / self-hosted aytu-tts-compatible API base URL (http://localhost:3031 etc.)
+  customTtsUrl String  @default("")
   // Sharing: 6-char code for parent↔specialist deep-link
   shareCode   String   @unique @default(cuid())
   isShared    Boolean  @default(false)

@@ -28,9 +28,15 @@ const updateSchema = z.object({
   childName: z.string().min(1).max(40).optional(),
   avatar: z.string().min(1).max(8).optional(),
   language: z.enum(["kk", "ru", "uz"]).optional(),
-  voiceEngine: z.enum(["auto", "local", "browser", "cloud", "cartesia", "deepgram", "gtranslate"]).optional(),
+  voiceEngine: z.enum(["auto", "local", "node", "remote", "browser", "cloud", "cartesia", "deepgram", "gtranslate"]).optional(),
   voiceId: z.string().max(64).optional(),
   speed: z.number().min(0.5).max(1.5).optional(),
+  // custom / self-hosted aytu-tts-compatible API (empty string clears it)
+  customTtsUrl: z
+    .string()
+    .max(200)
+    .refine((v) => v === "" || /^https?:\/\/.+/i.test(v), "must be an http(s) URL")
+    .optional(),
   isShared: z.boolean().optional(),
   regenerateShareCode: z.boolean().optional(),
   // communication passport

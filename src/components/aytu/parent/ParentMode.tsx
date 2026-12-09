@@ -16,6 +16,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
 import {
   Dialog,
   DialogContent,
@@ -495,6 +496,10 @@ function AddSymbolDialog({
 function ProfilePanel({ lang }: { lang: "kk" | "ru" | "uz" }) {
   const { profile, updateProfile, symbols } = useAytu();
   const [name, setName] = useState(profile?.childName ?? "");
+  const { toast } = useToast();
+  // custom / self-hosted aytu-tts API (profile.customTtsUrl)
+  const [customUrlInput, setCustomUrlInput] = useState(profile?.customTtsUrl ?? "");
+  const [customTest, setCustomTest] = useState<{ state: "idle" | "testing" | "ok" | "fail"; msg?: string }>({ state: "idle" });
 
   // voice registry for the per-engine voice <Select> (local / cloud / named providers)
   const [voiceRegistry, setVoiceRegistry] = useState<{
@@ -621,6 +626,8 @@ function ProfilePanel({ lang }: { lang: "kk" | "ru" | "uz" }) {
             <SelectContent>
               <SelectItem value="auto">{t(lang, "engineAuto")}</SelectItem>
               <SelectItem value="local">{t(lang, "engineLocal")}</SelectItem>
+              <SelectItem value="node">{t(lang, "engineNode")}</SelectItem>
+              <SelectItem value="remote">{t(lang, "engineRemote")}</SelectItem>
               <SelectItem value="browser">{t(lang, "engineBrowser")}</SelectItem>
               <SelectItem value="cloud">{t(lang, "engineCloud")}</SelectItem>
               <SelectItem value="cartesia">{t(lang, "engineCartesia")}</SelectItem>
@@ -628,6 +635,94 @@ function ProfilePanel({ lang }: { lang: "kk" | "ru" | "uz" }) {
               <SelectItem value="gtranslate">{t(lang, "engineGtranslate")}</SelectItem>
             </SelectContent>
           </Select>
+
+          {/* custom / self-hosted aytu-tts-compatible API */}
+          <div className="rounded-xl border p-3">
+            <Label className="text-sm font-bold">{t(lang, "customApiTitle")}</Label>
+            <p className="mb-2 mt-0.5 text-xs text-muted-foreground">{t(lang, "customApiDesc")}</p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="aytu-parent-custom-api"
+                value={customUrlInput}
+                onChange={(e) => setCustomUrlInput(e.target.value)}
+                placeholder={t(lang, "customApiPlaceholder")}
+                inputMode="url"
+                autoComplete="off"
+                className="flex-1"
+              />
+              <Button
+                id="aytu-parent-custom-test"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={async () => {
+                  const url = customUrlInput.trim();
+                  if (!/^https?:\/\/.+/i.test(url)) {
+                    setCustomTest({ state: "fail", msg: "http(s)://" });
+                    return;
+                  }
+                  setCustomTest({ state: "testing" });
+                  try {
+                    const res = await fetch("/api/voices/remote-check", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ url }),
+                    });
+                    const d = await res.json();
+                    setCustomTest(d.ok ? { state: "ok", msg: d.voiceCount !== undefined ? `${d.voiceCount} ✓` : "✓" } : { state: "fail", msg: d.error || "—" });
+                  } catch {
+                    setCustomTest({ state: "fail", msg: "—" });
+                  }
+                }}
+                disabled={customTest.state === "testing" || !customUrlInput.trim()}
+              >
+                {customTest.state === "testing" ? t(lang, "customApiTesting") : t(lang, "customApiTest")}
+              </Button>
+              <Button
+                id="aytu-parent-custom-save"
+                size="sm"
+                className="shrink-0"
+                onClick={async () => {
+                  const value = customUrlInput.trim();
+                  if (value && !/^https?:\/\/.+/i.test(value)) {
+                    setCustomTest({ state: "fail", msg: "http(s)://" });
+                    return;
+                  }
+                  await updateProfile({ customTtsUrl: value });
+                  setCustomTest({ state: "idle" });
+                  toast({ title: t(lang, "customApiSaved") });
+                }}
+                disabled={!customUrlInput.trim() && !profile.customTtsUrl}
+              >
+                {t(lang, "save")}
+              </Button>
+            </div>
+            {customTest.state !== "idle" && (
+              <p className={`mt-2 text-xs font-bold ${customTest.state === "ok" ? "text-primary" : "text-destructive"}`}>
+                {customTest.state === "ok" ? `✓ ${t(lang, "customApiOk")}` : `✗ ${t(lang, "customApiFail")}`} {customTest.msg ?? ""}
+              </p>
+            )}
+            {profile.customTtsUrl ? (
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-muted-foreground">✓ {profile.customTtsUrl}</p>
+                <Button
+                  id="aytu-parent-custom-clear"
+                  variant="ghost"
+                  size="sm"
+                  onClick={async () => {
+                    await updateProfile({ customTtsUrl: "" });
+                    setCustomUrlInput("");
+                    setCustomTest({ state: "idle" });
+                  }}
+                >
+                  {t(lang, "customApiClear")}
+                </Button>
+              </div>
+            ) : null}
+            <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+              {t(lang, "customApiDirectNote")} · {t(lang, "customApiSetupHint")}
+            </p>
+          </div>
 
           {/* voice picker: hidden for auto/browser (picked automatically),
               options depend on engine + profile language */}

@@ -1,0 +1,93 @@
+# =============================================================================
+# AYTU+ — full app image (Fly.io and any Docker host)
+#   - Next.js standalone server (node)
+#   - aytu-tts mini-service (bun + python piper/MMS) — ALL local voices
+#   - SQLite on /data (fly volume) with seed-on-boot
+#
+# Build:  docker build -f Dockerfile.fly -t aytu .
+# Run:    docker run -p 8080:8080 -v aytu-data:/data aytu
+# Fly:    fly deploy --remote-only --dockerfile Dockerfile.fly
+# =============================================================================
+
+# ---------- build stage ----------
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+
+# python for prisma enginedata? not needed — prisma ships binaries.
+COPY package.json ./
+# install WITHOUT the lockfile-unrelated scripts; prisma postinstall generates
+RUN npm install --no-audit --no-fund --loglevel=error
+
+COPY . .
+# prisma client + next standalone build
+RUN npx prisma generate && npm run build
+
+# ---------- runtime stage ----------
+FROM node:22-bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 python3-venv curl ca-certificates unzip \
+  && rm -rf /var/lib/apt/lists/*
+
+# bun runtime for the mini-service (static binary)
+RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash \
+  && bun --version
+
+WORKDIR /app
+
+# next standalone output (+ static assets & public)
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static/
+COPY --from=build /app/public ./public
+COPY --from=build /app/db ./db
+COPY --from=build /app/prisma ./prisma
+
+# mini-service (bun code + python worker + manifest)
+COPY mini-services/aytu-tts/index.ts ./mini-services/aytu-tts/index.ts
+COPY mini-services/aytu-tts/worker.py ./mini-services/aytu-tts/worker.py
+COPY mini-services/aytu-tts/package.json ./mini-services/aytu-tts/package.json
+COPY mini-services/aytu-tts/voices.json ./mini-services/aytu-tts/voices.json
+
+# python engine deps (piper-tts) — project-local venv
+RUN python3 -m venv mini-services/aytu-tts/.venv \
+  && mini-services/aytu-tts/.venv/bin/pip install --no-cache-dir --quiet --upgrade pip \
+  && mini-services/aytu-tts/.venv/bin/pip install --no-cache-dir --quiet piper-tts onnxruntime numpy
+
+# voice models — downloaded at BUILD time from the public mirrors
+# (GH release → R2 worker; both public. ~666 MB layer)
+RUN mkdir -p mini-services/aytu-tts/voices/kk mini-services/aytu-tts/voices/ru mini-services/aytu-tts/voices/uz \
+  && python3 - <<'EOF'
+import json, urllib.request, os
+m = json.load(open('mini-services/aytu-tts/voices.json'))
+for v in m['voices']:
+    for f in v['files']:
+        dest = os.path.join('mini-services/aytu-tts/voices', f['path'])
+        if os.path.exists(dest) and os.path.getsize(dest) == f['size']:
+            continue
+        ok = False
+        # try GH release mirror (fast) then R2 then HF
+        for src in f['sources']:
+            try:
+                urllib.request.urlretrieve(src['url'], dest)
+                if os.path.getsize(dest) == f['size']:
+                    ok = True
+                    break
+                os.remove(dest)
+            except Exception:
+                pass
+        if not ok:
+            raise SystemExit(f"FAILED to download {f['path']}")
+        print('ok', f['path'], flush=True)
+EOF
+
+ENV NODE_ENV=production \
+    PORT=8080 \
+    HOSTNAME=0.0.0.0 \
+    DATABASE_URL=file:/data/aytu.db \
+    AYTU_TTS_URL=http://localhost:3031 \
+    AYTU_VOICES_DIR=/app/mini-services/aytu-tts/voices
+
+COPY deploy/fly-start.sh /app/fly-start.sh
+RUN chmod +x /app/fly-start.sh
+
+EXPOSE 8080
+CMD ["/app/fly-start.sh"]

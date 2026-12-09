@@ -3,6 +3,10 @@
  *
  * Engine chain (per AYTU+ architecture):
  *   1. local  — aytu-tts mini-service on :3031 (Piper kk/ru + MMS uz)
+ *   1b. node  — in-process MMS synthesis via onnxruntime-web (NO Python —
+ *               keeps local voices alive on Vercel / wiped-venv sandboxes)
+ *   1c. remote— a remote aytu-tts-compatible API (self-hosted device API or
+ *               the Render-hosted voice service), URL from profile/env
  *   2. cloud providers — cartesia (ru/en), deepgram (en), gtranslate (ru/en)
  *               via src/lib/tts-providers.ts (keyed, cloud-free for gtranslate)
  *   3. cloud  — z-ai-web-dev-sdk TTS (multilingual model; quality for
@@ -18,8 +22,18 @@ import {
   synthesizeWithProvider,
   type ProviderId,
 } from "./tts-providers";
+import {
+  listNodeVoices,
+  nodeEngineAvailable,
+  synthesizeWithNode,
+} from "./tts-node";
 
 export const LOCAL_TTS = process.env.AYTU_TTS_URL || "http://localhost:3031";
+
+/** Deploy-wide default remote TTS API (e.g. the Render-hosted voice service). */
+export function remoteTtsBase(): string {
+  return (process.env.AYTU_REMOTE_TTS_URL || "").replace(/\/+$/, "");
+}
 
 export interface LocalVoiceMeta {
   engine: string;
@@ -77,14 +91,16 @@ export interface SynthesizeOptions {
   lang?: string; // kk | ru | uz | en (used to pick default voice / provider)
   voice?: string; // explicit voice id (local: kk-issai|ru-irina|ru-denis|kk-raya|ru-dmitri|uz-mms, cloud: tongtong|..., providers: skylar|daniel|andromeda|asteria|ru|en)
   speed?: number; // 0.5 .. 1.5
-  engine?: "auto" | "local" | "cloud" | ProviderId;
+  engine?: "auto" | "local" | "node" | "remote" | "cloud" | ProviderId;
+  /** remote/custom aytu-tts-compatible API base URL (profile.customTtsUrl wins over env) */
+  remoteBase?: string;
 }
 
 export interface SynthesizeResult {
   ok: boolean;
   buffer?: ArrayBuffer;
   contentType: string;
-  engine: "local" | "cloud" | ProviderId;
+  engine: "local" | "node" | "remote" | "cloud" | ProviderId;
   voice: string;
   key: string; // cache key
   duration?: number;
@@ -95,28 +111,117 @@ export interface SynthesizeResult {
   error?: string;
 }
 
+/** Default MMS voice for the Python-free Node engine, per language. */
+const NODE_DEFAULT_VOICE: Record<string, string> = { kk: "kk-mms", uz: "uz-mms" };
+
+/** Call a remote aytu-tts-compatible API (selfhost device API / Render service). */
+export async function synthesizeViaRemote(
+  base: string,
+  text: string,
+  voice: string,
+  speed: number,
+  timeoutMs = 20_000
+): Promise<SynthesizeResult> {
+  const url = base.replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${url}/api/synthesize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice, speed }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status === 202) {
+      const data = (await res.json().catch(() => ({}))) as { downloadId?: string; percent?: number };
+      return {
+        ok: false,
+        contentType: "application/json",
+        engine: "remote",
+        voice,
+        key: "",
+        downloading: { downloadId: data.downloadId ?? "", voice, percent: data.percent ?? 0 },
+        error: `remote voice "${voice}" missing — auto-download started`,
+      };
+    }
+    if (res.ok) {
+      const buffer = await res.arrayBuffer();
+      return {
+        ok: true,
+        buffer,
+        contentType: res.headers.get("Content-Type") || "audio/wav",
+        engine: "remote",
+        voice: res.headers.get("X-Aytu-Voice") || voice,
+        key: res.headers.get("X-Aytu-Key") || cacheKeyOf(text, `remote:${voice}`, speed),
+        duration: Number(res.headers.get("X-Aytu-Duration") || 0),
+        speedMode: res.headers.get("X-Aytu-Speed-Mode") === "client" ? "client" : "server",
+      };
+    }
+    const errText = await res.text().catch(() => "");
+    return { ok: false, contentType: "application/json", engine: "remote", voice, key: "", error: errText || `remote tts ${res.status}` };
+  } catch (e) {
+    return { ok: false, contentType: "application/json", engine: "remote", voice, key: "", error: `remote tts unreachable: ${e}` };
+  }
+}
+
+/** Check a remote/custom aytu-tts API: health + voice count. */
+export async function checkRemoteApi(base: string): Promise<{
+  ok: boolean;
+  reachable: boolean;
+  service?: string;
+  voiceCount?: number;
+  sampleVoice?: string;
+  error?: string;
+}> {
+  const url = base.replace(/\/+$/, "");
+  try {
+    const health = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(4000) });
+    if (!health.ok) return { ok: false, reachable: true, error: `health responded ${health.status}` };
+    const h = (await health.json().catch(() => ({}))) as { service?: string };
+    let voiceCount: number | undefined;
+    let sampleVoice: string | undefined;
+    try {
+      const vres = await fetch(`${url}/api/voices`, { signal: AbortSignal.timeout(4000) });
+      if (vres.ok) {
+        const v = (await vres.json()) as { voices?: Record<string, { available?: boolean }> };
+        const entries = Object.entries(v.voices ?? {});
+        voiceCount = entries.filter(([, m]) => m.available).length;
+        sampleVoice = entries.find(([, m]) => m.available)?.[0];
+      }
+    } catch {
+      /* voices listing is optional */
+    }
+    return { ok: true, reachable: true, service: h.service, voiceCount, sampleVoice };
+  } catch (e) {
+    return { ok: false, reachable: false, error: `unreachable: ${e}` };
+  }
+}
+
 /** Provider engine ids that can appear in the chain. */
 const PROVIDER_IDS: ProviderId[] = ["cartesia", "deepgram", "gtranslate"];
 
 /**
  * Ordered engine attempt list.
- *   "local"   → ["local"]
+ *   "local"   → ["local"]            (service, then in-process Node MMS)
+ *   "node"    → ["node"]
+ *   "remote"  → ["remote", "local", ...providers, "cloud"]
  *   "cloud"   → ["cloud"]
- *   provider  → [named, "local", ...other providers for lang, "cloud"]
- *   "auto"    → ["local", ...providers for lang, "cloud"]
+ *   provider  → [named, "local", "remote", ...others, "cloud"]
+ *   "auto"    → ["local", "remote"?, ...providers for lang, "cloud"]
  * Deduped, order preserved. Unknown engines fall back to the "auto" shape.
  */
-export function engineChain(engine: string, lang: string): string[] {
+export function engineChain(engine: string, lang: string, hasRemote = false): string[] {
   const l = String(lang ?? "").toLowerCase();
   const providerIds = providersForLang(l).map((p) => p.id as string);
+  const remote = hasRemote ? ["remote"] : [];
   let chain: string[];
-  if (engine === "local" || engine === "cloud") {
+  if (engine === "local" || engine === "node" || engine === "cloud") {
     chain = [engine];
+  } else if (engine === "remote") {
+    chain = ["remote", "local", ...providerIds, "cloud"];
   } else if ((PROVIDER_IDS as string[]).includes(engine)) {
-    chain = [engine, "local", ...providerIds.filter((p) => p !== engine), "cloud"];
+    chain = [engine, "local", ...remote, ...providerIds.filter((p) => p !== engine), "cloud"];
   } else {
     // "auto" (default) and any unrecognized value
-    chain = ["local", ...providerIds, "cloud"];
+    chain = ["local", ...remote, ...providerIds, "cloud"];
   }
   return [...new Set(chain)];
 }
@@ -134,17 +239,54 @@ export async function synthesize(opts: SynthesizeOptions): Promise<SynthesizeRes
   const speed = Math.min(1.5, Math.max(0.5, opts.speed ?? 1.0));
   const lang = ["kk", "ru", "uz"].includes(opts.lang ?? "") ? (opts.lang as string) : "kk";
   const engine = opts.engine ?? "auto";
+  const remoteBase = (opts.remoteBase || "").trim();
 
   // Determine target: explicit cloud voice ids route to cloud
   const isCloudVoice = CLOUD_VOICES.some((v) => v.id === opts.voice);
-  // chain: ["local"] | ["cloud"] | [provider, "local", ..., "cloud"] | ["local", ..., "cloud"]
-  const chain = isCloudVoice ? ["cloud"] : engineChain(engine, opts.lang ?? lang);
+  // chain: ["local"] | ["node"] | ["remote", ...] | [provider, ...] | ["local", ..., "cloud"]
+  const chain = isCloudVoice ? ["cloud"] : engineChain(engine, opts.lang ?? lang, Boolean(remoteBase));
 
   let failure: SynthesizeResult | null = null;
 
   for (const attempt of chain) {
+    if (attempt === "node") {
+      // ---- in-process Node engine (MMS voices, no Python) ----
+      const nodeVoice =
+        opts.voice && listNodeVoices().some((v) => v.id === opts.voice)
+          ? opts.voice
+          : NODE_DEFAULT_VOICE[lang];
+      if (nodeVoice) {
+        try {
+          const r = await synthesizeWithNode(text, nodeVoice, speed);
+          return {
+            ok: true,
+            buffer: r.wav.buffer.slice(r.wav.byteOffset, r.wav.byteOffset + r.wav.byteLength) as ArrayBuffer,
+            contentType: "audio/wav",
+            engine: "node",
+            voice: nodeVoice,
+            key: r.key,
+            duration: r.duration,
+            speedMode: r.speedMode,
+          };
+        } catch (e) {
+          failure = { ok: false, contentType: "application/json", engine: "node", voice: nodeVoice, key: "", error: `node tts: ${e}` };
+        }
+      }
+      continue;
+    }
+
+    if (attempt === "remote") {
+      // ---- remote aytu-tts-compatible API (selfhost / hosted service) ----
+      if (!remoteBase) continue;
+      const voice = opts.voice || LANG_DEFAULT_LOCAL_VOICE[lang] || "kk-issai";
+      const r = await synthesizeViaRemote(remoteBase, text, voice, speed);
+      if (r.ok) return r;
+      failure = r;
+      continue;
+    }
+
     if (attempt === "local") {
-      // ---- local engine ----
+      // ---- local engine: mini-service, then in-process Node MMS ----
       const voice = opts.voice || LANG_DEFAULT_LOCAL_VOICE[lang] || "kk-issai";
       try {
         const res = await fetch(`${LOCAL_TTS}/api/synthesize`, {
@@ -195,6 +337,33 @@ export async function synthesize(opts: SynthesizeOptions): Promise<SynthesizeRes
         }
       } catch {
         failure = { ok: false, contentType: "application/json", engine: "local", voice, key: "", error: "local tts unavailable" };
+      }
+      // service failed / 202 — try the in-process Node engine (MMS voices,
+      // no Python). Keeps "local" working on Vercel and after venv wipes.
+      if (failure && !failure.ok) {
+        const nodeVoice =
+          listNodeVoices().some((v) => v.id === voice && v.available)
+            ? voice
+            : NODE_DEFAULT_VOICE[lang];
+        if (nodeVoice && listNodeVoices().some((v) => v.id === nodeVoice)) {
+          try {
+            const r = await synthesizeWithNode(text, nodeVoice, speed);
+            const prev = failure; // keep the service failure for diagnostics
+            return {
+              ok: true,
+              buffer: r.wav.buffer.slice(r.wav.byteOffset, r.wav.byteOffset + r.wav.byteLength) as ArrayBuffer,
+              contentType: "audio/wav",
+              engine: "node",
+              voice: nodeVoice,
+              key: r.key,
+              duration: r.duration,
+              speedMode: r.speedMode,
+              ...(prev.downloading ? { downloading: prev.downloading } : {}),
+            };
+          } catch {
+            /* node engine also failed — keep the service failure */
+          }
+        }
       }
       continue;
     }

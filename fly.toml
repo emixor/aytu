@@ -1,0 +1,32 @@
+# fly.io configuration — AYTU+ full app
+#   fly deploy --remote-only --dockerfile Dockerfile.fly
+app = "aytu"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile.fly"
+
+[env]
+  NODE_ENV = "production"
+
+# small always-free-ish VM; machines auto-stop when idle (near-zero cost)
+[vm]
+  memory = "1gb"
+  cpu = 1
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 50
+    hard_limit = 100
+
+# persistent SQLite volume
+[[mounts]]
+  source = "aytu_data"
+  destination = "/data"
