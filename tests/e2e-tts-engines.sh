@@ -49,16 +49,20 @@ check "$B" '"n":3'          "b) engines.length === 3"
 check "$B" '"cc":true'      "b) cartesia configured === true"
 check "$B" '"dg":true'      "b) deepgram configured === true"
 check "$B" '"dgl":\["en"\]' "b) deepgram langs === [en]"
-check "$B" '"ru":\["local","cartesia","gtranslate","cloud"\]' "b) chains.ru deep-equals expected"
+# 'remote' joins the chain when AYTU_REMOTE_TTS_URL/profile customTtsUrl is set
+B_STRIP=$(echo "$B" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); d["ru"]=[x for x in d["ru"] if x!="remote"]; d["kk"]=[x for x in d.get("kk",[]) if x!="remote"]; print(json.dumps(d,ensure_ascii=False))')
+check "$B_STRIP" '"ru": \["local", "cartesia", "gtranslate", "cloud"\]\|"ru":\["local","cartesia","gtranslate","cloud"\]' "b) chains.ru deep-equals expected (remote stripped)"
 
 # ------------------------------------------------ (c) TTS Lab tab renders
 S=$(agent-browser snapshot -i -c 2>&1)
 agent-browser click "@$(ref_of "$(echo "$S" | grep 'Дауыс лабораториясы\|Лаборатория голоса')")" > /dev/null 2>&1; sleep 2.5
-C=$(ev "(()=>{const b=document.body.textContent;const rows=[...document.querySelectorAll('div')].filter(d=>typeof d.className==='string'&&d.className.includes('rounded-xl border p-2'));const ru=rows.find(r=>r.textContent.trim().startsWith('ru'));return JSON.stringify({cart:(b.match(/Cartesia/g)||[]).length>=2,deep:b.includes('DeepGram'),piper:b.includes('Piper offline'),ru4:ru?ru.querySelectorAll('span[data-slot=badge]').length===4:false});})()")
+C=$(ev "(()=>{const b=document.body.textContent;const rows=[...document.querySelectorAll('div')].filter(d=>typeof d.className==='string'&&d.className.includes('rounded-xl border p-2'));const ru=rows.find(r=>r.textContent.trim().startsWith('ru'));return JSON.stringify({cart:(b.match(/Cartesia/g)||[]).length>=2,deep:b.includes('DeepGram'),piper:b.includes('Piper offline'),ru4:ru?ru.querySelectorAll('span[data-slot=badge]').length===4:false,ru5:ru?ru.querySelectorAll('span[data-slot=badge]').length===5:false});})()")
 check "$C" '"cart":true'  "c) 'Cartesia' text >= 2 (Skylar + Daniel cards)"
 check "$C" '"deep":true'  "c) 'DeepGram' engine card appears"
 check "$C" '"piper":true' "c) chain panel exists (Piper offline label)"
-check "$C" '"ru4":true'  "c) ru chain row shows 4 badges"
+check "$C" '"ru4":true\|"ru5":true'  "c) ru chain row shows 4-5 badges (remote may add one)"
+C2=$(echo "$C" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); d["ru5"]=d.get("ru4",False) or d.get("ru5",False); print("ru-ok" if (d.get("ru4") or d.get("ru5")) else "ru-bad")')
+check "$C2" "ru-ok" "c) ru chain row badge count sane"
 
 # ------------------------------------------------ (d) RU + Cartesia Skylar play
 agent-browser click "@$(ref_of "$(echo "$(agent-browser snapshot -i -c 2>&1)" | grep 'button "РУС"')")" > /dev/null 2>&1; sleep 2

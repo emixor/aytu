@@ -65,7 +65,7 @@ for v in m['voices']:
             continue
         ok = False
         # try GH release mirror (fast) then R2 then HF
-        for src in f['sources']:
+        for src in reversed(f['sources']):
             try:
                 urllib.request.urlretrieve(src['url'], dest)
                 if os.path.getsize(dest) == f['size']:

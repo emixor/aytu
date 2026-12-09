@@ -192,6 +192,8 @@ fi
 echo "-- [5] Тыныш: calm corner"
 S=$(snapshot)
 CALM_REF=$(ref_of "$(echo "$S" | grep 'button "ТЫНЫШ"')")
+# scroll the button clear of the sticky footer (it can cover the click point)
+[ -n "$CALM_REF" ] && agent-browser eval "(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('ТЫНЫШ')); if(b){b.scrollIntoView({block:'center'}); return 'ok'} return 'none'})()" > /dev/null 2>&1; sleep 0.5
 agent-browser click "@$CALM_REF" > /dev/null 2>&1; sleep 1.2
 S=$(dlg)
 check "$S" 'Дем ал\|Дем шығар' "calm: breathing labels"
@@ -203,6 +205,7 @@ agent-browser click "@$EXIT_REF" > /dev/null 2>&1; sleep 0.5
 echo "-- [6] Тыңда және тап: receptive vocabulary game"
 S=$(snapshot)
 GAME_REF=$(ref_of "$(echo "$S" | grep 'Тыңда және тап')")
+[ -n "$GAME_REF" ] && agent-browser eval "(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Тыңда және тап')); if(b){b.scrollIntoView({block:'center'}); return 'ok'} return 'none'})()" > /dev/null 2>&1; sleep 0.5
 agent-browser click "@$GAME_REF" > /dev/null 2>&1; sleep 2
 S=$(dlg)
 check "$S" 'Ұпай' "game: score display"

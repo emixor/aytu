@@ -45,7 +45,7 @@ for v in m['voices']:
         if os.path.exists(dest) and os.path.getsize(dest) == f['size']:
             continue
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        for src in f['sources']:
+        for src in reversed(f['sources']):
             try:
                 print('downloading', f['path'], '…', flush=True)
                 urllib.request.urlretrieve(src['url'], dest)
