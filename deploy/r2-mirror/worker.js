@@ -13,7 +13,7 @@
 
 const DIRS = ["", "kk/", "ru/", "uz/", "custom/"];
 
-export default {
+const worker = {
   async fetch(request, env) {
     const cors = {
       "Access-Control-Allow-Origin": "*",
@@ -62,3 +62,5 @@ export default {
     });
   },
 };
+
+export default worker;

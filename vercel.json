@@ -1,10 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "prisma generate && bun run build",
-  "functions": {
-    "src/app/api/tts/route.ts": {
-      "memory": 3009,
-      "maxDuration": 60
-    }
-  }
+  "buildCommand": "prisma generate && bun run build"
 }

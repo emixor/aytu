@@ -87,6 +87,9 @@ async function handle(params: {
       "X-Aytu-Voice": result.voice,
       "X-Aytu-Duration": String(result.duration ?? ""),
       "X-Aytu-Speed-Mode": result.speedMode ?? "server",
+      // a background voice download may have started while a fallback engine
+      // served this request — surface it so the UI can show progress
+      ...(result.downloading ? { "X-Aytu-Downloading": result.downloading.downloadId } : {}),
     },
   });
 }

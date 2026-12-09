@@ -9,8 +9,12 @@ import { useEffect, useState } from "react";
 export function ServiceWorkerRegistrar() {
   const [offline, setOffline] = useState(false);
   const [ready, setReady] = useState(false);
+  // mount-gated: server and first client render both produce null (prevents
+  // hydration mismatches — the badge only appears after mount)
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     if (typeof window === "undefined") return;
     const goOffline = () => setOffline(true);
     const goOnline = () => setOffline(false);
@@ -33,7 +37,7 @@ export function ServiceWorkerRegistrar() {
     };
   }, []);
 
-  if (typeof window === "undefined") return null;
+  if (!mounted) return null;
 
   return (
     <div

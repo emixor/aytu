@@ -293,12 +293,20 @@ describe("voice manager: auto-download on missing voice (LIVE self-healing)", ()
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: "Сәлем", lang: "kk", voice: "kk-iseke", engine: "local" }),
     });
-    // forced local engine → 502 with downloading payload + header
-    expect(res.status).toBe(502);
-    const body = await res.json();
-    expect(body.downloading).toBeDefined();
-    expect(body.downloading.voice).toBe("kk-iseke");
-    expect(res.headers.get("X-Aytu-Downloading")).toBeTruthy();
+    // forced local engine: the mini-service answers 202 (auto-download started).
+    // NEW (session 5): the in-process Node MMS engine now rescues this — the
+    // child still hears Kazakh (engine=node) while the download progresses.
+    // Contract: 200 via node (with X-Aytu-Downloading header) OR 502 with the
+    // downloading payload (when the node engine is unavailable).
+    if (res.status === 200) {
+      expect(res.headers.get("X-Aytu-Downloading")).toBeTruthy();
+    } else {
+      expect(res.status).toBe(502);
+      const body = await res.json();
+      expect(body.downloading).toBeDefined();
+      expect(body.downloading.voice).toBe("kk-iseke");
+      expect(res.headers.get("X-Aytu-Downloading")).toBeTruthy();
+    }
     // let the background download finish so later suites see it installed
     await poll(`${TTS}/api/downloads`, (b) => {
       const rec = [b.active, ...(b.queue ?? []), ...(b.history ?? [])].find((x: any) => x?.voiceId === "kk-iseke");

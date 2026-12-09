@@ -254,9 +254,10 @@ describe("new local voices (kk-raya, ru-dmitri)", () => {
     const d = await res.json();
     const entries = Object.values(d.local ?? {}) as { available: boolean }[];
     expect(entries.length).toBeGreaterThanOrEqual(9);
-    expect(entries.every((v) => v.available)).toBe(true);
+    // all MANIFEST voices available (custom test voices may come and go)
     for (const id of ["kk-issai", "kk-raya", "kk-iseke", "kk-mms", "ru-irina", "ru-dmitri", "ru-denis", "ru-ruslan", "uz-mms"]) {
       expect(d.local[id], `local voice ${id}`).toBeDefined();
+      expect(d.local[id].available, `local voice ${id} available`).toBe(true);
     }
   }, 30_000);
 });

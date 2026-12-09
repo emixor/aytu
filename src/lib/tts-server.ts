@@ -28,6 +28,14 @@ import {
   synthesizeWithNode,
 } from "./tts-node";
 
+// cached availability probe (native/wasm import attempt) — avoids wasteful
+// model work when the runtime is disabled or missing
+let nodeAvailableCache: boolean | null = null;
+async function nodeReady(): Promise<boolean> {
+  if (nodeAvailableCache === null) nodeAvailableCache = await nodeEngineAvailable();
+  return nodeAvailableCache;
+}
+
 export const LOCAL_TTS = process.env.AYTU_TTS_URL || "http://localhost:3031";
 
 /** Deploy-wide default remote TTS API (e.g. the Render-hosted voice service). */
@@ -251,10 +259,33 @@ export async function synthesize(opts: SynthesizeOptions): Promise<SynthesizeRes
   for (const attempt of chain) {
     if (attempt === "node") {
       // ---- in-process Node engine (MMS voices, no Python) ----
+      if (!(await nodeReady())) {
+        failure = {
+          ok: false,
+          contentType: "application/json",
+          engine: "node",
+          voice: opts.voice ?? "",
+          key: "",
+          error: "node engine unavailable (onnxruntime missing or AYTU_NODE_ENGINE=0)",
+        };
+        continue;
+      }
       const nodeVoice =
         opts.voice && listNodeVoices().some((v) => v.id === opts.voice)
           ? opts.voice
           : NODE_DEFAULT_VOICE[lang];
+      if (!nodeVoice) {
+        // no MMS voice for this language (e.g. ru/en) — record why, continue chain
+        failure = {
+          ok: false,
+          contentType: "application/json",
+          engine: "node",
+          voice: opts.voice ?? "",
+          key: "",
+          error: `node engine: no MMS voice for lang "${lang}"`,
+        };
+        continue;
+      }
       if (nodeVoice) {
         try {
           const r = await synthesizeWithNode(text, nodeVoice, speed);
@@ -340,7 +371,9 @@ export async function synthesize(opts: SynthesizeOptions): Promise<SynthesizeRes
       }
       // service failed / 202 — try the in-process Node engine (MMS voices,
       // no Python). Keeps "local" working on Vercel and after venv wipes.
-      if (failure && !failure.ok) {
+      // Skip entirely when the ort runtime is disabled/missing (no wasted
+      // model downloads on serverless).
+      if (failure && !failure.ok && (await nodeReady())) {
         const nodeVoice =
           listNodeVoices().some((v) => v.id === voice && v.available)
             ? voice

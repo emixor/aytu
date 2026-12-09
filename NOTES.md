@@ -400,3 +400,130 @@ each time; every kk phrase passed at least once this session, e.g. «Сәлем,
 sim 0.60, «Бауырсақ дәмді» sim 0.64). The synthesis itself is fully verified by
 the 172 non-ASR checks (WAV integrity, RMS energy, phoneme coverage, duration
 scaling, sha256). Run the round-trip suite FIRST, alone, after a long cooldown.
+
+---
+
+## Session 5: never-lost voices · Python-free engine · remote/custom APIs · offline PWA · 5-platform deploy (2026-12-09)
+
+**User asks:** models uploaded to GitHub (+Vercel able to use local models, 'high'
+preferred); local models on the Z.ai deployment (Python sometimes declines —
+need a non-Python fallback); one-click self-hosted custom TTS API + general
+custom TTS APIs (local/cloud, HF/GitHub fetching); R2 setup + usage monitoring +
+billing guard; deploy Vercel + Cloudflare + Render + Fly.io + GitHub one-click;
+fully offline usage with client+server TTS caching.
+
+### 0. State at session start (audit)
+- Voices SAFE on disk (635MB inside /my-project — survive restarts). GH Release
+  voices-v1 INTACT (19 assets — earlier "0 assets" was API rate-limit illusion).
+- Root cause of "python declines": the venv lived at /home/z/.venv (OUTSIDE
+  /my-project — wiped on re-provision). The R2 bucket "aytu" now existed.
+
+### 1. Python deps can never be wiped again
+- New venv at mini-services/aytu-tts/.venv (INSIDE /my-project, ~200MB:
+  piper-tts 1.9.0 needs only onnxruntime + pathvalidate). PY_CANDIDATES now
+  prefers it; auto-repair target is ALWAYS the project venv.
+
+### 2. Node TTS engine — local voices with ZERO Python (src/lib/tts-node.ts)
+- MMS char-token voices (kk-mms, uz-mms) run in-process in the Next server.
+- **onnxruntime-node (native) preferred: 277MB RSS, 0.4s/synth, 1s session
+  create. onnxruntime-web (wasm) fallback: ~1GB RSS, ~2s/synth, +25MB bundle.**
+  AYTU_NODE_ENGINE=0 disables. Measured live (not guessed): native is 5× faster.
+- Model auto-download (sha256, atomic rename, GH→HF) into a writable dir;
+  disk WAV cache w/ sidecar (same protocol as the python worker: X-Aytu-Key/
+  Duration/Speed-Mode/Voice headers, 202+downloading).
+- Dual ONNX schema (raw x/x_length w/ server speed; HF input_ids+attention_mask
+  w/ client speed). Uzbek Latin→Cyrillic translit ported 1:1 from worker.py.
+- serverExternalPackages: ["onnxruntime-web","onnxruntime-node"] — bundling
+  ort-web breaks its wasm loader (ERR_MODULE_NOT_FOUND ort-wasm-simd-threaded.mjs).
+- chain integration: engine 'local' = service → node (node RESCUES missing
+  piper voices: child still hears Kazakh via kk-mms while auto-download runs —
+  200 + X-Aytu-Downloading header instead of the old 502). engine 'node' direct.
+- wasm memory never returns to the OS after release → LRU 1 + idle release
+  (180s) for wasm; LRU 2 for native. DEV OOM KILLED next-server twice (1.9GB)
+  before the native switch — the sandbox now runs native (295MB).
+
+### 3. Remote + custom TTS APIs (engine 'remote')
+- URL resolution: request remoteUrl → profile.customTtsUrl → AYTU_REMOTE_TTS_URL.
+- POST {base}/api/synthesize protocol — SAME as the mini-service (drop-in).
+- Client DIRECT fetch for custom URLs (localhost/LAN reachable from the browser,
+  CORS * on selfhost) with server-proxy fallback; speak() tries custom FIRST
+  when set. Profile: customTtsUrl (zod-validated, '' clears).
+- /api/voices/remote-check {url} → health + voice count (Test button).
+- UI: Sound Lab "Node" card grid + "Custom TTS API" card (input + Test + Save +
+  Clear + env-source badge); Parent voice settings: same field + node/remote
+  engine options. i18n +17 keys × 3 langs.
+- Voice Manager already installs ANY user .onnx from any URL (HF/GitHub/custom).
+
+### 4. Self-hosted TTS API — one command, NO Python required (selfhost/)
+- server.mjs: single-file Node 18+/Bun server; node MMS engine (ort-node→wasm)
+  + optional python piper (auto-detected, venv pyvenv/); all endpoints of the
+  mini-service (health/voices/models/downloads/cancel/synthesize/audio);
+  CORS *; landing page with connect instructions; 202 auto-download protocol.
+- install.sh (curl|bash, --with-python for piper), Dockerfile (voices preloaded
+  at build), package.json (ort-node optional dep, wasm guaranteed).
+- Verified live: kk-mms via node; kk-raya piper auto-download → synth.
+
+### 5. Fully offline (PWA + caching)
+- GET /api/tts (same as POST, query params) → immutable + ETag → browser HTTP
+  cache + SW reuse; client speech.ts switched POST→GET.
+- public/sw.js: app-shell precache, /api/tts cache-first (400 entries), other
+  /api/* network-first w/ stale fallback, static cache-first, navigation →
+  cached shell. ServiceWorkerRegistrar (mount-gated — see gotchas) + offline
+  badge (Оффлайн/Offline-ready).
+- Server cache: ETag 304 + disk WAV caches (service + node engine).
+
+### 6. R2 backup + public mirror + usage guard
+- Bucket "aytu": 19 objects, 666MB (6.2% of the 10GB free tier, egress free).
+- Public access via a Cloudflare Worker (r2.dev public domains API doesn't
+  exist): deploy/r2-mirror → https://aytu-voices.b-emir-zh.workers.dev
+  (path + flat-name layout, CORS). Manifest rebuilt with --r2-base → every file
+  now: HF → GH Release → R2 mirror (3 independent sources).
+- scripts/r2-usage.py: storage/objects vs free tier + billing guard (R2 cannot
+  bill without a payment method; keep Billing empty to hard-cap at $0).
+
+### 7. Deploys
+- **GitHub:** pushed (all session-5 work + root Dockerfile + selfhost + tests).
+- **Render (NEW):** service aytu-tts (free, Docker from repo root — the API
+  ignored dockerfilePath, so the ROOT Dockerfile IS the voice API image).
+  https://aytu-tts.onrender.com — 9/9 voices (4 preloaded at build, rest
+  auto-downloaded on install call). Render free sleeps after 15 min idle.
+- **Vercel:** redeployed. Env: AYTU_REMOTE_TTS_URL=onrender, AYTU_NODE_ENGINE=0
+  (wasm ~1GB RSS vs 1GB Hobby function → remote engine carries local models —
+  verified: kk auto → engine=remote → kk-issai-high 22050Hz). vercel.json
+  buildCommand; .vercelignore (voices/cache/venv/node_modules/tests excluded —
+  plain `vercel deploy --prod` now safe, no --archive tricks).
+- **Cloudflare:** Pages landing (existing) + NEW r2-mirror Worker.
+- **Fly.io: BLOCKED — the provided token is invalid** ("token validation
+  error", cannot list orgs / createApp / deploy). Everything is committed and
+  ready: Dockerfile.fly (full app + bun + python venv + voices from mirrors at
+  build), fly.toml (fra, 1GB, auto-stop machines, aytu_data volume for SQLite),
+  deploy/fly-start.sh (seeds /data, starts mini-service + next). Run
+  `fly launch --no-deploy && fly volumes create aytu_data --size 1 && fly deploy
+  --remote-only` with a valid token (fly.io dashboard → Account → API tokens).
+
+### 8. Tests (all green)
+- Unit/API 194: api 31 + kazakh 38 + api-features 18 + tts 48 + tts-engines 16
+  + voice-manager 21 + tts-node 10 (NEW) + selfhost 7 (NEW) + offline-pwa 5 (NEW).
+- E2E 142/142: personas 23, new-features 58, tts-engines 17, voice-manager 22,
+  engines-v2 22 (NEW — node cards, custom API save/test/clear, SW, ETag,
+  transferSize=0 cache hit, 390px, zero page errors).
+- lint clean, tsc src clean.
+
+### Gotchas (new, session 5)
+- agent-browser 0.45 dialect: `open URL` (no --timeout), `snapshot -i -c`,
+  `click @eNNN`, `set viewport W H` (NOT resize), errors buffer PERSISTS across
+  navigations → `agent-browser close` before suites that count errors.
+- Browsers surface conditional 304s as cached 200s (transferSize 0) — assert
+  cache-hit, not 304, in browser tests.
+- Milestone Celebration overlay fires whenever usage crosses a NEW threshold —
+  after heavy testing the DB crosses one → overlay blocks ALL clicks. Pre-set
+  localStorage aytu-celebrated=100 in every automated run (now in personas too).
+- Hydration: `typeof window` gates in client components throw even when they
+  "look" safe — mount-gate via useState(false)+useEffect. Stale agent-browser
+  error buffers made it LOOK unfixed after the fix.
+- onnxruntime-node bundles ALL platforms (844MB on disk, 701MB linux/x64 dir);
+  too big for the 250MB function limit — that's why Vercel uses remote instead.
+- Render API: serviceDetails{runtime:"docker"} + dockerfilePath IGNORED → use
+  a root Dockerfile. ownerId required. Deploy env != build args.
+- subagent e2e runs: give each suite a fresh browser (`agent-browser close`)
+  and timeouts; harness dialect drift ≠ app bugs (verify manually before "fixing").

@@ -32,9 +32,13 @@ curl -s -X DELETE "$APP/api/schedule?all=1" > /dev/null
 # ---------------------------------------------------------------- persona 1
 echo "-- [1] Aisulu (kk child): communicator golden path"
 agent-browser open "$APP" > /dev/null 2>&1
+agent-browser eval "localStorage.setItem('aytu-celebrated','100'); 'set'" > /dev/null 2>&1
+agent-browser open "$APP" > /dev/null 2>&1
 agent-browser wait --load networkidle > /dev/null 2>&1
-sleep 3
+sleep 5
 S=$(agent-browser snapshot -i -c 2>&1)
+# SW registration adds first-load work — retry once if the tree is still empty
+if ! echo "$S" | grep -q 'АЙТУ'; then sleep 4; S=$(agent-browser snapshot -i -c 2>&1); fi
 check "$S" 'АЙТУ'                "communicator renders with SPEAK button"
 echo "$S" | grep -q 'button "Мен"' && ok "core symbols visible (Мен)" || bad "core symbols visible"
 

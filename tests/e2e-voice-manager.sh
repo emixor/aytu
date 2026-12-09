@@ -93,7 +93,7 @@ for i in 1 2 3 4 5; do
   sleep 2
 done
 check "$E" '"s":200' "e) kk-iseke synthesis 200 after auto-recovery"
-check "$E" '"engine":"local"' "e) served by local engine"
+check "$E" '"engine":"local"\|"engine":"node"' "e) served by local|node engine (node rescues missing piper voices)"
 
 # ------------------------------------------------ (f) install-from-URL form
 agent-browser eval "(()=>{const btn=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('URL-дан')||b.textContent.includes('по URL')||b.textContent.includes('URL dan'));if(btn){btn.id='__vm_url_toggle';btn.click();return 'clicked'}return 'none'})()" > /dev/null 2>&1

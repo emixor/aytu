@@ -181,9 +181,34 @@ E2E-персоны: неговорящий ребёнок (kk), русскояз
 
 ### Ссылки / Live
 
-- **Production (Vercel):** https://aytu-delta.vercel.app
+- **Production (Vercel):** https://aytu-delta.vercel.app — local voice models via the hosted voice API (kk-issai-high incl.)
+- **Voice API (Render):** https://aytu-tts.onrender.com — all 9 local voice models, python piper + node MMS (free tier, sleeps after 15 min idle; first request wakes it)
 - **Landing (Cloudflare Pages):** https://aytu.pages.dev
-- **Source:** https://github.com/emixor/aytu
+- **Voice-model mirror (R2 + Worker):** https://aytu-voices.b-emir-zh.workers.dev (bucket "aytu", 635 MB, $0 — 6% of the free tier)
+- **Source:** https://github.com/emixor/aytu — one-click ready: models auto-download from GitHub Release / R2 / HuggingFace
+- **Self-hosted TTS API (any device, 1 command):** see below
+
+### Self-hosted TTS API (optional, one command)
+
+Run the same voice API on your own device (works without Python; piper voices
+unlock with `--with-python`), then point the app at it:
+**Parent → Voice → Custom TTS API → `http://localhost:3031` → Test → Save.**
+
+```bash
+# macOS / Linux / WSL (node >= 18 or bun):
+curl -fsSL https://raw.githubusercontent.com/emixor/aytu/main/selfhost/install.sh | bash
+
+# with the high-quality piper voices (optional):
+curl -fsSL https://raw.githubusercontent.com/emixor/aytu/main/selfhost/install.sh | bash -s -- --with-python
+
+# Docker (any host):
+docker build -t aytu-tts https://github.com/emixor/aytu.git#main
+docker run -p 3031:3031 aytu-tts
+```
+
+Custom voices from any URL (HuggingFace, GitHub, your own server): the
+selfhost API + the in-app Voice Manager both install user-provided
+`.onnx` voices (MMS char-token or piper) and use them immediately.
 
 ### Локальная разработка
 

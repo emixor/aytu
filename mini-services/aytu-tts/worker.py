@@ -161,7 +161,7 @@ class LRU:
                 self.items.pop(oldest)
 
 
-_lru = LRU(maxsize=3)
+_lru = LRU(maxsize=2)
 
 # Piper
 try:
