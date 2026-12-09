@@ -128,7 +128,7 @@ export async function synthesizeViaRemote(
   text: string,
   voice: string,
   speed: number,
-  timeoutMs = 20_000
+  timeoutMs = 55_000
 ): Promise<SynthesizeResult> {
   const url = base.replace(/\/+$/, "");
   try {
