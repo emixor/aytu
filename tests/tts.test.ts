@@ -119,7 +119,7 @@ async function synthDuration(voice: string, text: string, speed: number): Promis
   return wav.durationSec;
 }
 
-async function synth(voice: string, text: string, speed: number): Promise<{ buf: ArrayBuffer; ms: number; key: string; duration: number }> {
+async function synth(voice: string, text: string, speed: number): Promise<{ buf: ArrayBuffer; ms: number; key: string; duration: number; speedMode: string }> {
   const t0 = performance.now();
   const res = await fetch(`${TTS}/api/synthesize`, {
     method: "POST",
@@ -131,8 +131,9 @@ async function synth(voice: string, text: string, speed: number): Promise<{ buf:
   if (!res.ok) throw new Error(`synth ${voice}@${speed} -> ${res.status}: ${await res.text()}`);
   const key = res.headers.get("X-Aytu-Key") ?? "";
   const duration = Number(res.headers.get("X-Aytu-Duration") ?? 0);
+  const speedMode = res.headers.get("X-Aytu-Speed-Mode") ?? "server";
   const buf = await res.arrayBuffer();
-  return { buf, ms, key, duration };
+  return { buf, ms, key, duration, speedMode };
 }
 
 beforeAll(async () => {
@@ -201,11 +202,20 @@ describe("Speed scaling (жылдамдық)", () => {
       const d10 = await synthDuration(v.id, v.text, 1.0);
       const d15 = await synthDuration(v.id, v.text, 1.5);
       expect(d05).toBeGreaterThan(0);
-      // slower speech must take measurably longer
-      expect(d05).toBeGreaterThan(d10 * 1.15);
-      expect(d10).toBeGreaterThan(d15 * 1.1);
-      // and the scale must be roughly proportional (length_scale = 1/speed ± 40%)
-      expect(Math.abs(d05 / d10 - 2.0)).toBeLessThan(0.8);
+      // detect the speed mode from a fresh call (cached audio carries the mode in the sidecar)
+      const { speedMode } = await synth(v.id, v.text, 1.0);
+      if (speedMode === "client") {
+        // transformers-export engines (e.g. MMS ONNX) cannot bake speed server-side:
+        // durations must stay ~equal; the client compensates via playbackRate
+        expect(Math.abs(d05 - d10)).toBeLessThan(0.25);
+        expect(Math.abs(d10 - d15)).toBeLessThan(0.25);
+      } else {
+        // slower speech must take measurably longer
+        expect(d05).toBeGreaterThan(d10 * 1.15);
+        expect(d10).toBeGreaterThan(d15 * 1.1);
+        // and the scale must be roughly proportional (length_scale = 1/speed ± 40%)
+        expect(Math.abs(d05 / d10 - 2.0)).toBeLessThan(0.8);
+      }
     }, 180_000);
   }
 });

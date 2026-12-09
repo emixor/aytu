@@ -83,6 +83,8 @@ export interface ServerAudio {
   url: string;
   /** Engine that actually served the audio (X-Aytu-Engine), defaults to the requested one. */
   servedEngine: string;
+  /** "client" — the engine could not bake speed server-side; caller should apply playbackRate. */
+  speedMode?: "server" | "client";
 }
 
 const audioCache = new Map<string, string>(); // key -> objectURL
@@ -173,10 +175,11 @@ export async function fetchServerAudio(text: string, opts: FetchAudioOpts): Prom
       throw new Error(`tts failed: ${res.status}`);
     }
     const servedEngine = res.headers.get("X-Aytu-Engine") || engine;
+    const speedMode: "server" | "client" = res.headers.get("X-Aytu-Speed-Mode") === "client" ? "client" : "server";
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     audioCache.set(key, url);
-    return { url, servedEngine };
+    return { url, servedEngine, speedMode };
   })();
 
   inflight.set(key, p);
@@ -252,23 +255,24 @@ export async function speak(text: string, opts: SpeakOpts): Promise<void> {
   const speed = opts.speed ?? 1;
 
   const tryLocal = async () => {
-    const { url } = await fetchServerAudio(text_, { lang: opts.lang, speed, voice: opts.voiceId });
-    await speakBlobUrl(url);
+    const { url, speedMode } = await fetchServerAudio(text_, { lang: opts.lang, speed, voice: opts.voiceId });
+    await speakBlobUrl(url, speedMode === "client" ? speed : 1);
   };
   const tryCloud = async () => {
-    const { url } = await fetchServerAudio(text_, { lang: opts.lang, speed, engine: "cloud", voice: opts.voiceId });
-    await speakBlobUrl(url);
+    const { url, speedMode } = await fetchServerAudio(text_, { lang: opts.lang, speed, engine: "cloud", voice: opts.voiceId });
+    await speakBlobUrl(url, speedMode === "client" ? speed : 1);
   };
   // Named cloud engines: if the server fell back to a speed-unbaked engine
-  // (deepgram/gtranslate), compensate with client-side playbackRate.
+  // (deepgram/gtranslate) or a client-mode local voice, compensate with
+  // client-side playbackRate.
   const tryNamed = async (engine: NamedEngine) => {
-    const { url, servedEngine } = await fetchServerAudio(text_, {
+    const { url, servedEngine, speedMode } = await fetchServerAudio(text_, {
       lang: opts.lang,
       speed,
       engine,
       voice: opts.voiceId,
     });
-    const rate = SPEED_UNBAKED_ENGINES.includes(servedEngine) ? speed : 1;
+    const rate = speedMode === "client" || SPEED_UNBAKED_ENGINES.includes(servedEngine) ? speed : 1;
     await speakBlobUrl(url, rate);
   };
   const tryBrowser = () => speakWithBrowser(text_, opts.lang, speed, opts.voiceId);

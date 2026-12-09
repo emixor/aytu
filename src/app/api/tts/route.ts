@@ -50,8 +50,16 @@ export async function POST(req: NextRequest) {
 
   if (!result.ok || !result.buffer) {
     return NextResponse.json(
-      { ok: false, error: result.error || "synthesis failed", engine: result.engine },
-      { status: 502 }
+      {
+        ok: false,
+        error: result.error || "synthesis failed",
+        engine: result.engine,
+        downloading: result.downloading,
+      },
+      {
+        status: 502,
+        headers: result.downloading ? { "X-Aytu-Downloading": result.downloading.downloadId } : undefined,
+      }
     );
   }
 
@@ -71,6 +79,7 @@ export async function POST(req: NextRequest) {
       "X-Aytu-Engine": result.engine,
       "X-Aytu-Voice": result.voice,
       "X-Aytu-Duration": String(result.duration ?? ""),
+      "X-Aytu-Speed-Mode": result.speedMode ?? "server",
     },
   });
 }

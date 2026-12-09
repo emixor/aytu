@@ -1,40 +1,215 @@
 /**
- * AYTU+ TTS Service
+ * AYTU+ TTS Service (voice-manager edition)
  * Bun HTTP server on port 3031 wrapping a persistent Python TTS worker
- * (Piper: Kazakh + Russian; MMS ONNX: Uzbek) with disk caching.
+ * (Piper: Kazakh + Russian; MMS ONNX: Kazakh + Uzbek) with disk caching.
+ *
+ * Self-healing design (survives environment resets that wipe voices/ and
+ * the python venv — both are gitignored / outside the repo):
+ *   - python deps auto-repair: resolve a python that can `import piper`;
+ *     otherwise create/repair a venv and pip install in the background.
+ *     /api/health reports deps: ready|installing|error.
+ *   - voice models: voices.json manifest (committed to git) lists every
+ *     voice with sha256 + ordered download sources (R2 mirror, HuggingFace).
+ *     Missing voices are auto-downloaded in the background with live
+ *     progress (GET /api/downloads), sha256-verified, then used immediately.
+ *   - custom voices: POST /api/models/install {url, name, lang, engine}
+ *     installs any user-provided .onnx voice and registers it dynamically
+ *     with the worker (no restart).
  *
  * Routes:
- *   GET  /api/health          -> { ok, worker, piper, onnxruntime, cacheCount }
- *   GET  /api/voices          -> { ok, voices: { key: {...meta} } }
+ *   GET  /api/health          -> { ok, deps, worker, piper, onnxruntime, cacheCount, downloads }
+ *   GET  /api/voices          -> { ok, voices: { key: {...meta, available} } }
  *   POST /api/synthesize      -> audio/wav  { text, voice, speed }
+ *                                 (missing voice -> 202 {downloading:true, downloadId})
  *   GET  /api/audio/:key      -> cached wav by key
+ *   GET  /api/models          -> manifest + live install state per voice
+ *   POST /api/models/install  -> {id} | {ids:[...]} | {url, name, lang, engine}
+ *   GET  /api/downloads       -> { active, queue, history }
+ *   POST /api/downloads/cancel   {id}
+ *   POST /api/downloads/retry    {id}
  */
 
 import { spawn, type Subprocess } from "bun";
-import { mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
-import { join, dirname } from "node:path";
+import {
+  mkdirSync,
+  existsSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  rmSync,
+  createWriteStream,
+} from "node:fs";
+import { createHash } from "node:crypto";
+import { join, dirname, dirname as pdirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { WriteStream } from "node:fs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = 3031;
 const CACHE_DIR = join(__dirname, "cache");
 const VOICES_DIR = join(__dirname, "voices");
+const TMP_DIR = join(VOICES_DIR, ".tmp");
+const INSTALLED_DIR = join(VOICES_DIR, ".installed");
+const CUSTOM_JSON = join(VOICES_DIR, "custom.json");
+const MANIFEST_PATH = join(__dirname, "voices.json");
 mkdirSync(CACHE_DIR, { recursive: true });
+mkdirSync(TMP_DIR, { recursive: true });
+mkdirSync(INSTALLED_DIR, { recursive: true });
+
+// ---------------------------------------------------------------------------
+// Manifest
+// ---------------------------------------------------------------------------
+
+export interface ManifestSource {
+  url: string;
+  transform?: "vocab-to-tokens";
+}
+export interface ManifestFile {
+  path: string; // final path relative to voices/
+  size: number;
+  sha256: string; // sha256 of the FINAL artifact (null -> unknown, skip verify)
+  sources: ManifestSource[];
+}
+export interface ManifestVoice {
+  id: string;
+  engine: "piper" | "mms";
+  lang: string;
+  name: string;
+  gender: string;
+  tier?: string;
+  license?: string;
+  sizeBytes?: number;
+  recommended?: boolean;
+  previewUrl?: string;
+  files: ManifestFile[];
+}
+interface Manifest {
+  version: number;
+  generatedAt: string;
+  r2Base: string | null;
+  ghBase?: string | null;
+  voices: ManifestVoice[];
+}
+
+function loadManifest(): Manifest {
+  try {
+    return JSON.parse(readFileSync(MANIFEST_PATH, "utf-8")) as Manifest;
+  } catch {
+    return { version: 0, generatedAt: "", r2Base: null, voices: [] };
+  }
+}
+const MANIFEST = loadManifest();
+const manifestById = new Map<string, ManifestVoice>(MANIFEST.voices.map((v) => [v.id, v]));
+
+// ---------------------------------------------------------------------------
+// Custom voices (installed from user-provided URLs; persisted in voices/custom.json)
+// ---------------------------------------------------------------------------
+
+interface CustomVoice {
+  id: string;
+  engine: "piper" | "mms";
+  lang: string;
+  name: string;
+  gender: string;
+  license: string;
+  path: string; // absolute
+  tokens?: string; // absolute (mms)
+  installedAt: string;
+}
+const customVoices = new Map<string, CustomVoice>();
+function loadCustom(): void {
+  try {
+    const raw = JSON.parse(readFileSync(CUSTOM_JSON, "utf-8")) as Record<string, CustomVoice>;
+    for (const [id, v] of Object.entries(raw)) if (existsSync(v.path)) customVoices.set(id, v);
+  } catch {
+    /* no custom.json yet */
+  }
+}
+function persistCustom(): void {
+  const o: Record<string, CustomVoice> = {};
+  for (const [k, v] of customVoices) o[k] = v;
+  try {
+    writeFileSync(CUSTOM_JSON, JSON.stringify(o, null, 2));
+  } catch {
+    /* best effort */
+  }
+}
+loadCustom();
+
+// ---------------------------------------------------------------------------
+// Python bootstrap (self-healing after environment resets)
+// ---------------------------------------------------------------------------
+
+let depsState: "checking" | "ready" | "installing" | "error" = "checking";
+let depsError = "";
+let pythonBin = "";
+
+const PY_CANDIDATES: string[] = [
+  process.env.AYTU_PYTHON || "",
+  "/home/z/.venv/bin/python",
+  join(__dirname, ".venv/bin/python"),
+  "python3",
+].filter(Boolean);
+
+function checkPython(bin: string): boolean {
+  try {
+    const r = Bun.spawnSync({
+      cmd: [bin, "-c", "import piper, onnxruntime, numpy"],
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    return r.exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureDeps(): Promise<void> {
+  for (const c of PY_CANDIDATES) {
+    if (checkPython(c)) {
+      pythonBin = c;
+      depsState = "ready";
+      console.log(`[aytu-tts] python ready: ${c}`);
+      return;
+    }
+  }
+  // No python with deps — repair a venv in the background.
+  const venvDir = existsSync("/home/z/.venv") ? "/home/z/.venv" : join(__dirname, ".venv");
+  depsState = "installing";
+  console.log(`[aytu-tts] python deps missing — installing into ${venvDir} (background)`);
+  const script = `python3 -m venv '${venvDir}' 2>/dev/null; '${venvDir}/bin/pip' install -q --upgrade pip piper-tts onnxruntime numpy 2>&1 | tail -5; echo PIP_EXIT_$?`;
+  const proc = Bun.spawn({ cmd: ["bash", "-lc", script], stdout: "pipe", stderr: "pipe" });
+  const out = await new Response(proc.stdout as ReadableStream).text();
+  await proc.exited;
+  for (const c of [`${venvDir}/bin/python`, ...PY_CANDIDATES]) {
+    if (checkPython(c)) {
+      pythonBin = c;
+      depsState = "ready";
+      console.log(`[aytu-tts] python deps installed -> ${c}`);
+      startWorker();
+      return;
+    }
+  }
+  depsState = "error";
+  depsError = out.slice(-500) || "pip install failed";
+  console.error(`[aytu-tts] python deps install FAILED: ${depsError}`);
+}
 
 // ---------------------------------------------------------------------------
 // Python worker management
 // ---------------------------------------------------------------------------
 
-// In Bun, spawn() stdin "pipe" returns a FileSink (write + flush directly)
-// and stdout is a ReadableStream.
 let worker: Subprocess<"pipe", "pipe", "inherit"> | null = null;
 const pending = new Map<string, (resp: any) => void>();
 let reqSeq = 0;
 
 function startWorker(): void {
-  const pythonBin = process.env.AYTU_PYTHON || "python3";
+  const bin = pythonBin || process.env.AYTU_PYTHON || "python3";
   worker = spawn({
-    cmd: [pythonBin, join(__dirname, "worker.py")],
+    cmd: [bin, join(__dirname, "worker.py")],
     cwd: __dirname,
     stdin: "pipe",
     stdout: "pipe",
@@ -83,6 +258,9 @@ function ensureWorker(): void {
 }
 
 function askWorker(req: Record<string, unknown>, timeoutMs = 60_000): Promise<any> {
+  if (depsState === "installing") {
+    return Promise.resolve({ ok: false, error: "python deps installing", deps: "installing" });
+  }
   ensureWorker();
   return new Promise((resolve) => {
     const id = `r${++reqSeq}`;
@@ -104,6 +282,390 @@ function askWorker(req: Record<string, unknown>, timeoutMs = 60_000): Promise<an
       resolve({ ok: false, error: `worker write failed: ${e}` });
     }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Download manager (queue, live progress, sha256 verify, cancel/retry)
+// ---------------------------------------------------------------------------
+
+type DlStatus = "queued" | "downloading" | "verifying" | "done" | "error" | "canceled";
+interface DlFileState {
+  path: string; // final path (relative)
+  size: number;
+  received: number;
+  status: "pending" | "active" | "done" | "error";
+  attempts: number;
+  lastSource?: string;
+  error?: string;
+}
+interface DownloadRecord {
+  id: string;
+  voiceId?: string; // manifest voice id
+  label: string;
+  auto: boolean; // started automatically by a synthesize miss
+  kind: "manifest" | "custom";
+  status: DlStatus;
+  files: DlFileState[];
+  spec: ManifestFile[]; // sources per file (custom: built at enqueue)
+  bytesTotal: number;
+  bytesDone: number;
+  queuedAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+  speedBps: number;
+  etaSec: number;
+  error?: string;
+  cancelRequested: boolean;
+  // for custom installs
+  custom?: { engine: "piper" | "mms"; lang: string; name: string; gender: string };
+}
+
+const dlQueue: DownloadRecord[] = [];
+let dlActive: DownloadRecord | null = null;
+const dlHistory: DownloadRecord[] = [];
+const MAX_ROUNDS = 3;
+let dlSeq = 0;
+
+function bytesDoneOf(r: DownloadRecord): number {
+  return r.files.reduce((n, f) => n + (f.status === "done" ? f.size : f.received), 0);
+}
+function recompute(r: DownloadRecord): void {
+  r.bytesDone = bytesDoneOf(r);
+  const remain = Math.max(0, r.bytesTotal - r.bytesDone);
+  r.etaSec = r.speedBps > 1024 ? Math.round(remain / r.speedBps) : -1;
+}
+
+function publicDl(r: DownloadRecord) {
+  return {
+    id: r.id,
+    voiceId: r.voiceId,
+    label: r.label,
+    auto: r.auto,
+    kind: r.kind,
+    status: r.status,
+    files: r.files.map((f) => ({ path: f.path, size: f.size, received: f.received, status: f.status, error: f.error })),
+    bytesTotal: r.bytesTotal,
+    bytesDone: r.bytesDone,
+    percent: r.bytesTotal ? Math.round((r.bytesDone / r.bytesTotal) * 100) : 0,
+    speedBps: Math.round(r.speedBps),
+    etaSec: r.etaSec,
+    queuedAt: r.queuedAt,
+    startedAt: r.startedAt,
+    finishedAt: r.finishedAt,
+    error: r.error,
+  };
+}
+
+/** Create a record for a manifest voice. */
+function enqueueManifestVoice(v: ManifestVoice, auto: boolean): DownloadRecord {
+  const rec: DownloadRecord = {
+    id: `dl${++dlSeq}`,
+    voiceId: v.id,
+    label: v.name,
+    auto,
+    kind: "manifest",
+    status: "queued",
+    files: v.files.map((f) => ({ path: f.path, size: f.size, received: 0, status: "pending", attempts: 0 })),
+    spec: v.files,
+    bytesTotal: v.files.reduce((n, f) => n + f.size, 0),
+    bytesDone: 0,
+    queuedAt: Date.now(),
+    speedBps: 0,
+    etaSec: -1,
+    cancelRequested: false,
+  };
+  dlQueue.push(rec);
+  console.log(`[aytu-tts] queued install: ${v.id} (${(rec.bytesTotal / 1e6).toFixed(1)} MB, auto=${auto})`);
+  pump();
+  return rec;
+}
+
+/** Create a record for a custom URL install. */
+function enqueueCustom(
+  url: string,
+  name: string,
+  lang: string,
+  engine: "piper" | "mms",
+  gender: string
+): DownloadRecord {
+  const base = url.replace(/\.onnx.*$/, "");
+  const dest = `custom/${name}.onnx`;
+  const sources: ManifestSource[] = [{ url }];
+  // piper needs the .onnx.json config; mms needs tokens (vocab.json or -tokens.txt)
+  const extraSources: ManifestSource[] =
+    engine === "piper"
+      ? [{ url: `${url}.json` }]
+      : [
+          { url: `${base}-tokens.txt` },
+          { url: `${pdirname(url)}/vocab.json`, transform: "vocab-to-tokens" as const },
+        ];
+  const files: ManifestFile[] = [
+    { path: dest, size: 0, sha256: "", sources },
+    {
+      path: engine === "piper" ? `custom/${name}.onnx.json` : `custom/${name}-tokens.txt`,
+      size: 0,
+      sha256: "",
+      sources: extraSources,
+    },
+  ];
+  const rec: DownloadRecord = {
+    id: `dl${++dlSeq}`,
+    voiceId: name,
+    label: `${name} (custom)`,
+    auto: false,
+    kind: "custom",
+    status: "queued",
+    files: files.map((f) => ({ path: f.path, size: 0, received: 0, status: "pending", attempts: 0 })),
+    spec: files,
+    bytesTotal: 0,
+    bytesDone: 0,
+    queuedAt: Date.now(),
+    speedBps: 0,
+    etaSec: -1,
+    cancelRequested: false,
+    custom: { engine, lang, name, gender },
+  };
+  dlQueue.push(rec);
+  pump();
+  return rec;
+}
+
+function pump(): void {
+  if (dlActive || dlQueue.length === 0) return;
+  dlActive = dlQueue.shift()!;
+  dlActive.status = "downloading";
+  dlActive.startedAt = Date.now();
+  console.log(`[aytu-tts] download start: ${dlActive.voiceId} (${dlActive.id})`);
+  runDownload(dlActive)
+    .catch((e) => {
+      dlActive!.status = "error";
+      dlActive!.error = String(e?.message ?? e);
+    })
+    .finally(() => {
+      const rec = dlActive!;
+      rec.finishedAt = Date.now();
+      recompute(rec);
+      dlHistory.unshift(rec);
+      if (dlHistory.length > 30) dlHistory.pop();
+      if (rec.status === "done") console.log(`[aytu-tts] download done: ${rec.voiceId} (${((Date.now() - (rec.startedAt ?? Date.now())) / 1000).toFixed(1)}s)`);
+      else console.log(`[aytu-tts] download ${rec.status}: ${rec.voiceId} — ${rec.error ?? ""}`);
+      dlActive = null;
+      pump();
+    });
+}
+
+/** vocab.json {"char": id} -> tokens.txt lines (id asc) — mirrors the manifest builder. */
+function vocabToTokens(vocabJson: string): Buffer {
+  const map = JSON.parse(vocabJson) as Record<string, number>;
+  const lines = Object.entries(map)
+    .sort((a, b) => a[1] - b[1])
+    .map(([ch, id]) => `${ch} ${id}`);
+  return Buffer.from(`${lines.join("\n")}\n`, "utf-8");
+}
+
+async function fetchSourceTo(
+  src: ManifestSource,
+  rec: DownloadRecord,
+  file: DlFileState,
+  onChunk: (n: number) => void
+): Promise<{ bytes: Buffer; sha: string; size: number }> {
+  const res = await fetch(src.url, { redirect: "follow", signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${src.url.slice(0, 90)}`);
+  const total = Number(res.headers.get("content-length") || 0);
+  const tmpPath = join(TMP_DIR, `${rec.id}-${file.path.replace(/\//g, "_")}.part`);
+  const hash = createHash("sha256");
+  const ws = createWriteStream(tmpPath);
+  let received = 0;
+  let lastTick = Date.now();
+  let lastBytes = 0;
+  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+  try {
+    for (;;) {
+      if (rec.cancelRequested) throw Object.assign(new Error("canceled"), { canceled: true });
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.from(value);
+      hash.update(buf);
+      if (!ws.write(buf)) await new Promise<void>((r) => ws.once("drain", () => r()));
+      received += buf.length;
+      file.received = received;
+      onChunk(received);
+      // speed EMA (1s window)
+      const now = Date.now();
+      if (now - lastTick > 700) {
+        const dt = (now - lastTick) / 1000;
+        const bps = (received - lastBytes) / dt;
+        rec.speedBps = rec.speedBps ? rec.speedBps * 0.6 + bps * 0.4 : bps;
+        lastTick = now;
+        lastBytes = received;
+        recompute(rec);
+      }
+      if (total && received > total * 3) throw new Error("size overflow — aborting");
+    }
+    await new Promise<void>((r, j) => {
+      ws.end(() => r());
+      ws.once("error", j);
+    });
+    let finalBytes: Buffer;
+    if (src.transform === "vocab-to-tokens") {
+      const raw = readFileSync(tmpPath, "utf-8");
+      finalBytes = vocabToTokens(raw);
+    } else {
+      finalBytes = readFileSync(tmpPath);
+    }
+    const sha = createHash("sha256").update(finalBytes).digest("hex");
+    // write final bytes to the tmp file (transform may change content)
+    writeFileSync(tmpPath, finalBytes);
+    return { bytes: finalBytes, sha, size: finalBytes.length };
+  } catch (e: any) {
+    ws.destroy();
+    try {
+      unlinkSync(tmpPath);
+    } catch {}
+    throw e;
+  }
+}
+
+async function runDownload(rec: DownloadRecord): Promise<void> {
+  for (let fi = 0; fi < rec.spec.length; fi++) {
+    const file = rec.files[fi];
+    const spec = rec.spec[fi];
+    if (file.status === "done") continue; // retry keeps finished files
+    file.status = "active";
+    rec.status = "downloading";
+    let fileDone = false;
+    let lastErr: any;
+    for (let round = 0; round < MAX_ROUNDS && !fileDone; round++) {
+      for (const src of spec.sources) {
+        if (rec.cancelRequested) {
+          rec.status = "canceled";
+          return;
+        }
+        file.attempts++;
+        file.lastSource = src.url;
+        try {
+          rec.status = "downloading"; // bytes are flowing now
+          const r = await fetchSourceTo(src, rec, file, () => recompute(rec));
+          rec.status = "verifying"; // integrity check of the finished file
+          // integrity
+          const expect = spec.sha256 || "";
+          if (expect && r.sha !== expect) {
+            throw new Error(`sha256 mismatch (got ${r.sha.slice(0, 12)}…, want ${expect.slice(0, 12)}…)`);
+          }
+          if (!expect) {
+            // unknown checksum (custom) — accept, note size
+            file.size = r.size;
+            rec.bytesTotal = rec.files.reduce((n, f) => n + (f.size || 0), 0);
+          }
+          // move into place
+          const dest = join(VOICES_DIR, spec.path);
+          mkdirSync(dirname(dest), { recursive: true });
+          renameSync(join(TMP_DIR, `${rec.id}-${spec.path.replace(/\//g, "_")}.part`), dest);
+          file.size = r.size;
+          file.received = r.size;
+          file.status = "done";
+          file.error = undefined;
+          rec.status = "downloading";
+          recompute(rec);
+          fileDone = true;
+          break; // this file is finished — next file
+        } catch (e: any) {
+          if (e?.canceled) {
+            rec.status = "canceled";
+            return;
+          }
+          lastErr = e;
+          console.warn(`[aytu-tts] ${rec.voiceId} file ${spec.path} via ${src.url.slice(0, 60)}… failed: ${e?.message ?? e}`);
+        }
+      }
+    }
+    if (!fileDone) {
+      file.status = "error";
+      file.error = String(lastErr?.message ?? lastErr);
+      rec.status = "error";
+      rec.error = `file ${spec.path}: ${file.error} (${file.attempts} attempts)`;
+      return;
+    }
+  }
+  // all files done
+  rec.status = "done";
+  recompute(rec);
+
+  if (rec.kind === "manifest" && rec.voiceId) {
+    // install marker for verified state reporting
+    try {
+      writeFileSync(
+        join(INSTALLED_DIR, `${rec.voiceId}.json`),
+        JSON.stringify(
+          {
+            voiceId: rec.voiceId,
+            finishedAt: new Date().toISOString(),
+            files: rec.spec.map((s, i) => ({ path: s.path, sha256: s.sha256, verified: !!s.sha256 })),
+          },
+          null,
+          2
+        )
+      );
+    } catch {}
+  }
+
+  if (rec.kind === "custom" && rec.custom) {
+    const { engine, lang, name, gender } = rec.custom;
+    const pathAbs = join(VOICES_DIR, `custom/${name}.onnx`);
+    const tokensAbs = join(VOICES_DIR, `custom/${name}-tokens.txt`);
+    const jsonAbs = join(VOICES_DIR, `custom/${name}.onnx.json`);
+    const cfg: CustomVoice = {
+      id: name,
+      engine,
+      lang,
+      name: `${name} (custom)`,
+      gender,
+      license: "user-provided",
+      path: pathAbs,
+      installedAt: new Date().toISOString(),
+    };
+    if (engine === "mms" && existsSync(tokensAbs)) cfg.tokens = tokensAbs;
+    if (engine === "piper" && existsSync(jsonAbs)) cfg.tokens = jsonAbs; // piper config via same field
+    customVoices.set(name, cfg);
+    persistCustom();
+  }
+}
+
+function findDl(id: string): DownloadRecord | undefined {
+  return (
+    (dlActive?.id === id ? dlActive : undefined) ??
+    dlQueue.find((d) => d.id === id) ??
+    dlHistory.find((d) => d.id === id)
+  );
+}
+function voiceDownloading(id: string): DownloadRecord | undefined {
+  return (
+    (dlActive?.voiceId === id && dlActive.status !== "error" && dlActive.status !== "canceled" ? dlActive : undefined) ??
+    dlQueue.find((d) => d.voiceId === id)
+  );
+}
+
+/** Install state for /api/models. */
+function voiceInstallState(id: string): {
+  status: "installed" | "missing" | "queued" | "downloading" | "error";
+  verified?: boolean;
+  downloadId?: string;
+  error?: string;
+} {
+  const dl = voiceDownloading(id);
+  if (dl) return { status: dl.status === "queued" ? "queued" : "downloading", downloadId: dl.id };
+  const failed = dlHistory.find((d) => d.voiceId === id && (d.status === "error" || d.status === "canceled"));
+  const v = manifestById.get(id);
+  if (v) {
+    const filesOk = v.files.every((f) => existsSync(join(VOICES_DIR, f.path)));
+    if (filesOk) {
+      const marker = existsSync(join(INSTALLED_DIR, `${id}.json`));
+      return { status: "installed", verified: marker };
+    }
+  }
+  if (failed && !v) return { status: "error", downloadId: failed.id, error: failed.error };
+  if (failed && v) return { status: "missing", downloadId: failed.id, error: failed.error };
+  return { status: "missing" };
 }
 
 // ---------------------------------------------------------------------------
@@ -142,6 +704,10 @@ const VOICE_LANG_ALIASES: Record<string, string> = {
   uz: "uz-mms",
 };
 
+function allVoiceIds(): string[] {
+  return [...manifestById.keys(), ...customVoices.keys()];
+}
+
 // ---------------------------------------------------------------------------
 // HTTP server
 // ---------------------------------------------------------------------------
@@ -152,7 +718,6 @@ const server = Bun.serve({
     const url = new URL(req.url);
     const route = `${req.method} ${url.pathname}`;
 
-    // CORS for the Next.js app (same origin via gateway, but be permissive)
     if (req.method === "OPTIONS") {
       return new Response(null, { headers: corsHeaders() });
     }
@@ -160,12 +725,204 @@ const server = Bun.serve({
     try {
       if (route === "GET /api/health") {
         const pong = await askWorker({ action: "ping" }, 10_000);
-        return jsonReply({ ok: true, service: "aytu-tts", port: PORT, ...pong, cacheCount: countCache() });
+        return jsonReply({
+          ok: true,
+          service: "aytu-tts",
+          port: PORT,
+          deps: depsState,
+          depsError: depsError || undefined,
+          python: pythonBin || undefined,
+          manifestVoices: MANIFEST.voices.length,
+          installedVoices: MANIFEST.voices.filter((v) => voiceInstallState(v.id).status === "installed").length,
+          customVoices: customVoices.size,
+          activeDownload: dlActive ? publicDl(dlActive) : null,
+          queuedDownloads: dlQueue.length,
+          ...pong,
+          cacheCount: countCache(),
+        });
       }
 
       if (route === "GET /api/voices") {
         const resp = await askWorker({ action: "voices" }, 10_000);
-        return jsonReply(resp);
+        // include custom voices the worker doesn't know yet
+        const voices = (resp.voices ?? {}) as Record<string, any>;
+        for (const [id, c] of customVoices) {
+          if (!voices[id]) {
+            voices[id] = {
+              engine: c.engine,
+              lang: c.lang,
+              name: c.name,
+              gender: c.gender,
+              license: c.license,
+              available: existsSync(c.path) && (!c.tokens || existsSync(c.tokens)),
+            };
+          }
+        }
+        return jsonReply({ ...resp, voices });
+      }
+
+      if (route === "GET /api/models") {
+        return jsonReply({
+          ok: true,
+          manifest: {
+            version: MANIFEST.version,
+            generatedAt: MANIFEST.generatedAt,
+            r2Base: MANIFEST.r2Base,
+            ghBase: MANIFEST.ghBase,
+          },
+          voices: MANIFEST.voices.map((v) => ({ ...v, state: voiceInstallState(v.id) })),
+          custom: [...customVoices.values()].map((c) => ({
+            id: c.id,
+            engine: c.engine,
+            lang: c.lang,
+            name: c.name,
+            gender: c.gender,
+            license: c.license,
+            state: { status: "installed" as const, verified: false },
+          })),
+        });
+      }
+
+      if (route === "POST /api/models/install") {
+        const body = await req.json().catch(() => ({}));
+        // bulk: {ids: [...]}
+        if (Array.isArray(body?.ids)) {
+          const out: any[] = [];
+          for (const id of body.ids) {
+            const v = manifestById.get(String(id));
+            if (!v) continue;
+            if (voiceInstallState(v.id).status === "installed") continue;
+            const existing = voiceDownloading(v.id);
+            out.push(existing ? publicDl(existing) : publicDl(enqueueManifestVoice(v, false)));
+          }
+          return jsonReply({ ok: true, downloads: out });
+        }
+        // custom: {url, name, lang, engine, gender?}
+        if (body?.url && body?.name) {
+          const url = String(body.url).trim();
+          const name = String(body.name).trim().toLowerCase();
+          const engine = body.engine === "mms" ? "mms" : body.engine === "piper" ? "piper" : "";
+          const lang = String(body.lang || "kk").toLowerCase();
+          if (!/^https?:\/\//.test(url)) return jsonReply({ ok: false, error: "url must be http(s)" }, 400);
+          if (!/^[a-z][a-z0-9-]{1,30}$/.test(name))
+            return jsonReply({ ok: false, error: "name must be a slug like my-kk-voice" }, 400);
+          if (!engine) return jsonReply({ ok: false, error: "engine must be piper or mms" }, 400);
+          if (!url.toLowerCase().endsWith(".onnx"))
+            return jsonReply({ ok: false, error: "url must point to an .onnx file" }, 400);
+          if (manifestById.has(name) || customVoices.has(name))
+            return jsonReply({ ok: false, error: `voice id "${name}" already exists` }, 409);
+          const rec = enqueueCustom(url, name, lang, engine, String(body.gender || "female"));
+          return jsonReply({ ok: true, download: publicDl(rec) }, 202);
+        }
+        // single: {id}
+        const v = manifestById.get(String(body?.id ?? ""));
+        if (!v) return jsonReply({ ok: false, error: "unknown voice id" }, 404);
+        const st = voiceInstallState(v.id);
+        if (st.status === "installed") return jsonReply({ ok: true, alreadyInstalled: true, voice: v.id });
+        const existing = voiceDownloading(v.id);
+        if (existing) return jsonReply({ ok: true, alreadyQueued: true, download: publicDl(existing) });
+        const rec = enqueueManifestVoice(v, !!body?.auto);
+        return jsonReply({ ok: true, download: publicDl(rec) }, 202);
+      }
+
+      if (route === "POST /api/models/uninstall") {
+        const body = await req.json().catch(() => ({}));
+        const id = String(body?.id ?? "");
+        if (!id) return jsonReply({ ok: false, error: "id required" }, 400);
+        // custom voice: drop entry + files
+        if (customVoices.has(id)) {
+          const c = customVoices.get(id)!;
+          for (const p of [c.path, c.tokens].filter(Boolean) as string[]) {
+            try {
+              unlinkSync(p);
+            } catch {}
+          }
+          customVoices.delete(id);
+          persistCustom();
+          return jsonReply({ ok: true, uninstalled: id, kind: "custom" });
+        }
+        // manifest voice: remove files + install marker (state -> missing)
+        const v = manifestById.get(id);
+        if (!v) return jsonReply({ ok: false, error: "unknown voice id" }, 404);
+        let removed = 0;
+        for (const f of v.files) {
+          const p = join(VOICES_DIR, f.path);
+          try {
+            unlinkSync(p);
+            removed++;
+          } catch {}
+        }
+        try {
+          unlinkSync(join(INSTALLED_DIR, `${id}.json`));
+        } catch {}
+        // cancel an in-flight download for this voice, if any
+        const dl = voiceDownloading(id);
+        if (dl) {
+          dl.cancelRequested = true;
+          const qi = dlQueue.indexOf(dl);
+          if (qi >= 0) {
+            dlQueue.splice(qi, 1);
+            dl.status = "canceled";
+            dl.finishedAt = Date.now();
+          }
+        }
+        // drop from history so it doesn't shadow the fresh "missing" state
+        const hi = dlHistory.findIndex((h) => h.voiceId === id);
+        if (hi >= 0) dlHistory.splice(hi, 1);
+        return jsonReply({ ok: true, uninstalled: id, kind: "manifest", filesRemoved: removed });
+      }
+
+      if (route === "GET /api/downloads") {
+        return jsonReply({
+          ok: true,
+          active: dlActive ? publicDl(dlActive) : null,
+          queue: dlQueue.map(publicDl),
+          history: dlHistory.slice(0, 20).map(publicDl),
+        });
+      }
+
+      if (route === "POST /api/downloads/cancel") {
+        const body = await req.json().catch(() => ({}));
+        const rec = findDl(String(body?.id ?? ""));
+        if (!rec) return jsonReply({ ok: false, error: "download not found" }, 404);
+        if (rec.status === "done") return jsonReply({ ok: false, error: "already done" }, 409);
+        if (rec === dlActive) {
+          rec.cancelRequested = true;
+          return jsonReply({ ok: true, canceling: rec.id });
+        }
+        const i = dlQueue.indexOf(rec);
+        if (i >= 0) {
+          dlQueue.splice(i, 1);
+          rec.status = "canceled";
+          rec.finishedAt = Date.now();
+          dlHistory.unshift(rec);
+          return jsonReply({ ok: true, canceled: rec.id });
+        }
+        return jsonReply({ ok: false, error: "cannot cancel" }, 409);
+      }
+
+      if (route === "POST /api/downloads/retry") {
+        const body = await req.json().catch(() => ({}));
+        const rec = findDl(String(body?.id ?? ""));
+        if (!rec) return jsonReply({ ok: false, error: "download not found" }, 404);
+        if (rec.status !== "error" && rec.status !== "canceled")
+          return jsonReply({ ok: false, error: "only failed/canceled downloads can be retried" }, 409);
+        // reset unfinished files
+        for (const f of rec.files) {
+          if (f.status !== "done") {
+            f.status = "pending";
+            f.received = 0;
+            f.attempts = 0;
+            f.error = undefined;
+          }
+        }
+        rec.status = "queued";
+        rec.error = undefined;
+        rec.cancelRequested = false;
+        rec.queuedAt = Date.now();
+        dlQueue.push(rec);
+        pump();
+        return jsonReply({ ok: true, requeued: rec.id });
       }
 
       if (route === "POST /api/synthesize") {
@@ -178,8 +935,38 @@ const server = Bun.serve({
         if (!voice && VOICE_LANG_ALIASES[body?.lang]) voice = VOICE_LANG_ALIASES[body.lang];
         if (!voice) voice = "kk-issai";
 
-        const resp = await askWorker({ action: "synthesize", text, voice, speed });
-        if (!resp.ok) return jsonReply(resp, 500);
+        // ---- auto-install: manifest voice missing -> background download + 202
+        const mv = manifestById.get(voice);
+        if (mv && voiceInstallState(voice).status !== "installed") {
+          const dl = voiceDownloading(voice) ?? enqueueManifestVoice(mv, true);
+          return jsonReply(
+            {
+              ok: false,
+              downloading: true,
+              downloadId: dl.id,
+              voice,
+              label: mv.name,
+              percent: dl ? Math.round((dl.bytesDone / Math.max(1, dl.bytesTotal)) * 100) : 0,
+              error: `voice "${voice}" is not installed — automatic background download started`,
+            },
+            202
+          );
+        }
+        // custom voice: attach engine/path so the worker can load it dynamically
+        const wreq: Record<string, unknown> = { action: "synthesize", text, voice, speed };
+        const cv = customVoices.get(voice);
+        if (cv) {
+          wreq.engine = cv.engine;
+          wreq.path = cv.path;
+          if (cv.tokens) wreq.tokens = cv.tokens;
+          wreq.lang = cv.lang;
+          wreq.name = cv.name;
+        }
+        const resp = await askWorker(wreq);
+        if (!resp.ok) {
+          const status = resp.deps === "installing" ? 503 : 500;
+          return jsonReply(resp, status);
+        }
         return new Response(Bun.file(resp.path), {
           headers: {
             "Content-Type": "audio/wav",
@@ -187,6 +974,7 @@ const server = Bun.serve({
             "X-Aytu-Key": resp.key,
             "X-Aytu-Duration": String(resp.duration ?? 0),
             "X-Aytu-Sample-Rate": String(resp.sampleRate ?? 0),
+            "X-Aytu-Speed-Mode": String(resp.speedMode ?? "server"),
             ...corsHeaders(),
           },
         });
@@ -217,11 +1005,18 @@ function corsHeaders(): Record<string, string> {
 }
 
 console.log(`[aytu-tts] listening on http://localhost:${PORT}`);
-console.log(`[aytu-tts] voices dir: ${VOICES_DIR}`);
+console.log(`[aytu-tts] voices dir: ${VOICES_DIR} (manifest: ${MANIFEST.voices.length} voices)`);
 
-// warm up worker + pre-check voices at boot
-askWorker({ action: "ping" }, 30_000).then((r) => {
-  console.log("[aytu-tts] boot ping:", JSON.stringify(r));
+// boot sequence: resolve python deps (auto-repair), then warm the worker
+ensureDeps().then(() => {
+  if (depsState === "ready") {
+    startWorker();
+    askWorker({ action: "ping" }, 30_000).then((r) => {
+      console.log("[aytu-tts] boot ping:", JSON.stringify(r));
+    });
+  } else {
+    console.error(`[aytu-tts] boot with deps=${depsState}: ${depsError}`);
+  }
 });
 
 export default server;

@@ -62,3 +62,4 @@ qoldau-docs/
 upload/
 *.wav
 *.onnx
+__pycache__/

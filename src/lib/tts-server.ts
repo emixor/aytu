@@ -19,7 +19,7 @@ import {
   type ProviderId,
 } from "./tts-providers";
 
-const LOCAL_TTS = process.env.AYTU_TTS_URL || "http://localhost:3031";
+export const LOCAL_TTS = process.env.AYTU_TTS_URL || "http://localhost:3031";
 
 export interface LocalVoiceMeta {
   engine: string;
@@ -88,6 +88,10 @@ export interface SynthesizeResult {
   voice: string;
   key: string; // cache key
   duration?: number;
+  /** "client" when the engine cannot bake speed server-side (compensate with playbackRate) */
+  speedMode?: "server" | "client";
+  /** set when the local voice is missing and an automatic background download started */
+  downloading?: { downloadId: string; voice: string; percent: number };
   error?: string;
 }
 
@@ -149,7 +153,23 @@ export async function synthesize(opts: SynthesizeOptions): Promise<SynthesizeRes
           body: JSON.stringify({ text, voice, speed }),
           signal: AbortSignal.timeout(90_000),
         });
-        if (res.ok) {
+        if (res.status === 202) {
+          // voice missing — the mini-service started an automatic background
+          // download; fall through to the next engine while it progresses
+          const data = (await res.json().catch(() => ({}))) as {
+            downloadId?: string;
+            percent?: number;
+          };
+          failure = {
+            ok: false,
+            contentType: "application/json",
+            engine: "local",
+            voice,
+            key: "",
+            downloading: { downloadId: data.downloadId ?? "", voice, percent: data.percent ?? 0 },
+            error: `voice "${voice}" missing — auto-download started`,
+          };
+        } else if (res.ok) {
           const buffer = await res.arrayBuffer();
           return {
             ok: true,
@@ -159,11 +179,20 @@ export async function synthesize(opts: SynthesizeOptions): Promise<SynthesizeRes
             voice,
             key: res.headers.get("X-Aytu-Key") || cacheKeyOf(text, voice, speed),
             duration: Number(res.headers.get("X-Aytu-Duration") || 0),
+            speedMode: res.headers.get("X-Aytu-Speed-Mode") === "client" ? "client" : "server",
+          };
+        } else {
+          // service answered with error — record it and continue the chain
+          const errText = await res.text().catch(() => "");
+          failure = {
+            ok: false,
+            contentType: "application/json",
+            engine: "local",
+            voice,
+            key: "",
+            error: errText || `local tts ${res.status}`,
           };
         }
-        // service answered with error — record it and continue the chain
-        const errText = await res.text().catch(() => "");
-        failure = { ok: false, contentType: "application/json", engine: "local", voice, key: "", error: errText || `local tts ${res.status}` };
       } catch {
         failure = { ok: false, contentType: "application/json", engine: "local", voice, key: "", error: "local tts unavailable" };
       }

@@ -249,13 +249,13 @@ describe("new local voices (kk-raya, ru-dmitri)", () => {
     }
   }, 180_000);
 
-  test("/api/voices lists 6 local voices, all available", async () => {
+  test("/api/voices lists 6+ local voices, all available", async () => {
     const res = await fetch(`${APP}/api/voices`);
     const d = await res.json();
     const entries = Object.values(d.local ?? {}) as { available: boolean }[];
-    expect(entries.length).toBe(6);
+    expect(entries.length).toBeGreaterThanOrEqual(9);
     expect(entries.every((v) => v.available)).toBe(true);
-    for (const id of ["kk-issai", "kk-raya", "ru-irina", "ru-dmitri", "ru-denis", "uz-mms"]) {
+    for (const id of ["kk-issai", "kk-raya", "kk-iseke", "kk-mms", "ru-irina", "ru-dmitri", "ru-denis", "ru-ruslan", "uz-mms"]) {
       expect(d.local[id], `local voice ${id}`).toBeDefined();
     }
   }, 30_000);

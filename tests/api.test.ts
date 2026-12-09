@@ -409,8 +409,14 @@ describe("TTS mini-service (:3031) direct", () => {
     expect(health.ok).toBe(true);
     expect(health.piper).toBe(true);
     const voices = await (await fetch(`${TTS}/api/voices`)).json();
-    // 4 original (kk-issai, ru-irina, ru-denis, uz-mms) + kk-raya + ru-dmitri
-    expect(Object.keys(voices.voices).length).toBe(6);
+    // 6 original (kk-issai, ru-irina, ru-denis, uz-mms, kk-raya, ru-dmitri)
+    // + kk-iseke, ru-ruslan, kk-mms added with the voice manager (+ customs)
+    const ids = Object.keys(voices.voices);
+    expect(ids.length).toBeGreaterThanOrEqual(9);
+    for (const id of ["kk-issai", "kk-raya", "kk-iseke", "kk-mms", "ru-irina", "ru-denis", "ru-dmitri", "ru-ruslan", "uz-mms"]) {
+      expect(ids).toContain(id);
+      expect(voices.voices[id].available).toBe(true);
+    }
   });
 
   test("synthesis is cached (second call much faster)", async () => {

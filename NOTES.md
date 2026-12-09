@@ -277,3 +277,119 @@ tests/tts-engines.test.ts (16 checks), tests/tts-engines-asr.test.ts (3),
 tests/e2e-tts-engines.sh (17), e2e-personas.sh + e2e-new-features.sh (scroll/isolation fixes),
 next.config.ts + prisma/schema.prisma + src/lib/db.ts + db/custom.db (Vercel serverless SQLite),
 README live URLs + test counts.
+
+---
+
+## Session 4: Voice Manager — self-healing voices (2026-12-09)
+
+**Context / incident:** the environment re-provisioned at 03:09 and silently deleted
+ALL voice models (~763MB), the python venv packages (piper/onnxruntime) and the WAV
+cache. Root cause: `voices/` + `*.onnx` are gitignored (they must be — too big for git),
+and the re-provision drops gitignored binaries. `.env` was also stripped to just
+DATABASE_URL (provider keys lost) — restored from upload/APIKeys.txt.
+
+**Response — self-healing architecture (nothing can be "lost" anymore):**
+- `mini-services/aytu-tts/voices.json` — MANIFEST (committed to git, 10KB): every voice
+  with per-file sha256 + ordered sources: HF (canonical) → GitHub Release voices-v1
+  (mirror, public URLs) → R2 (optional). Regenerate: `bun scripts/build-voice-manifest.ts
+  --gh-release=… [--r2-base=…]` (lfs.oid = sha256 from HF API; small files hashed live;
+  MMS tokens.txt generated from vocab.json via transform, deterministically id-sorted).
+- Downloader in index.ts: sequential queue, streaming with live progress
+  (percent/MBps/ETA via EMA), sha256 verify per file, 3 rounds × all sources,
+  per-file .part + atomic rename, `vocab-to-tokens` transform, cancel/retry.
+- **Auto-download**: POST /api/synthesize with missing voice → 202
+  {downloading:true, downloadId} → background install; /api/tts chain falls through
+  to cloud engines meanwhile (502+downloading payload + X-Aytu-Downloading header).
+- **Python auto-repair**: ensureDeps() at boot — resolve a python that can
+  `import piper`; else repair venv in background; health → deps: installing|ready|error.
+- Custom voices: install ANY user-provided .onnx from a URL (piper needs sibling
+  `<url>.json`; mms needs `-tokens.txt` or `vocab.json`); registered with the worker
+  DYNAMICALLY (no restart) via {engine,path,tokens} fields; persisted voices/custom.json.
+- Uninstall endpoint for control + test cleanup.
+
+**New voices (Kazakh TTS survey — task "find them all"):**
+- kk-iseke (piper x_low, 28MB), ru-ruslan (piper medium) — from rhasspy/piper-voices
+  (repo restructured: `kk/kk_KZ/<voice>/<tier>/`).
+- **kk-mms** — facebook MMS Kazakh, ONNX export `davron112/mms-tts-kaz-onnx`
+  (114MB, HF-transformers schema: input_ids+attention_mask, blanks interleave INSIDE
+  the graph). NOTE: that export has NO length_scale input → speed is client-side
+  (X-Aytu-Speed-Mode: client → speech.ts/TtsLab apply playbackRate). Same for the new
+  uz-mms source (davron112 uzb-cyrl-onnx — the OLD raw-schema uz model is gone; the
+  previous session's uz ONNX had x/x_length inputs and server-side speed).
+- worker.py: dual-schema synth_mms (raw x/x_length vs transformers input_ids),
+  LRU 3, cache sidecar `<key>.json` {speedMode, sampleRate, duration} — cache hits
+  now return speedMode (bug found by tests: cache hit reported server for MMS voices).
+- Survey dead ends (documented, do NOT retry): willwade/mms-tts-multilingual-models-onnx
+  kaz (raw schema BUT its custom tokens.txt maps 'р'→0 — blank=0 interleave would
+  inject 'р'; ambiguous, skipped), Beka-pika mms_kaz_tts_angry/happy/sad/fear/neutral/
+  surprise (safetensors, needs torch/GPU), issai/KazakhTTS (35GB dataset tarball),
+  TilLabs/kokoro-tts-kazakh (.pth torch), zizzimars speecht5, ErnarBahat Spark/VoxCPM,
+  Musa505/antoniow12 (safetensors). Online: gtranslate tl=kk → 400 (confirmed again),
+  Yandex SpeechKit has kk but needs OAuth (no key), TTSMaker CF-challenged.
+
+**Backups in multiple places (user requirement):**
+1. HuggingFace (canonical, always re-downloadable)
+2. GitHub Release `voices-v1` (emixor/aytu, 19 assets, 763MB) — public download URLs,
+   `bash scripts/backup-voices-github.sh` (idempotent, replaces same-name assets)
+3. Local disk (fast path; wiped sometimes — auto-recovered via #1/#2)
+4. Cloudflare R2 — script ready (`scripts/r2-upload-voices.py` + boto3). BLOCKED:
+   account has R2 not yet enabled ("Please enable R2 through the Cloudflare Dashboard"
+   on every API call — needs the user to accept R2 terms in the dashboard; the S3
+   endpoint also fails TLS handshake from this sandbox egress). After enabling:
+   R2_KEY=… R2_SECRET=… python3 scripts/r2-upload-voices.py → publish bucket →
+   bun scripts/build-voice-manifest.ts --r2-base https://pub-XXXX.r2.dev → restart.
+
+**Bugs found & fixed this session:**
+- runDownload labeled-continue control flow: `continue outer` restarted the ROUND loop
+  instead of advancing files → every file downloaded 3× and success mislabeled as
+  error ("undefined (3 attempts)"). Restructured with fileDone flag.
+- tts-server.ts fallthrough OVERWROTE the 202 downloading failure with
+  "local tts 202" (missing `else` on the fallthrough) — auto-download info never
+  reached /api/tts clients. Fixed + tests cover it.
+- Download status semantics: whole byte-download ran as "verifying" (UI/poll could
+  not see "downloading"). Fixed transitions; polls accept verifying too.
+- Cache-hit speedMode missing (see above) — sidecar files; old entries re-synth.
+- OLD TTS Lab comparison grids lacked grid-cols-1 base → cards sized to max-content
+  (391px) at 390px viewport → horizontal overflow. Also VoiceCard icon+name group
+  lacked min-w-0 → long license text set min-content ~285px. Both fixed (pre-existing
+  mobile QC gaps that personas' 390px pass never visited on the ttslab tab).
+- services started with plain `nohup … &` get SIGTERMed by the tool wrapper after the
+  command returns — MUST use `setsid nohup … < /dev/null & disown`.
+
+**Tests added/updated (session 4):**
+- tests/voice-manager.test.ts — 21 checks (all pass): manifest integrity + on-disk
+  sha256 spot-checks, GH mirror reachability (HEAD + content-length), merged
+  /api/voices payload, new-voice matrix (iseke/ruslan server-speed; kk-mms/uz-mms
+  client-speed + translit), LIVE auto-download cycle (uninstall → 202 → poll →
+  recovery → synth), app-level 502+downloading+X-Aytu-Downloading, cancel→retry→
+  custom-URL install → dynamic worker registration → uninstall, validation errors,
+  speed-mode headers, ETag 304.
+- tests/e2e-voice-manager.sh — 22 checks (all pass): manager UI, progress bars
+  (role=status + aria), install button states, live recovery in the browser,
+  install-from-URL form incl. validation + real custom voice, 390px, console clean.
+- Updated stale counts in api.test.ts (6→9+ voices) and tts-engines.test.ts; tts.test.ts
+  speed-scaling now branches on speedMode (client → equal durations, server → scaling).
+- Totals this session: 172 unit/API + 16 ASR + 142 E2E (23+58+17+22+22? recount below).
+
+**Final test state (session 4):**
+- api 31 + kazakh 38 + api-features 18 + tts 48 + tts-engines 16 + voice-manager 21 = 172
+- ASR: engines-asr 3/3; roundtrip 7/10 on first pass (3 kk phonetic checks hit
+  z-ai 429 quota burn — the documented flakiness; retry after cooldown).
+- E2E: personas 23/23, new-features 58/58, tts-engines 17/17, voice-manager 22/22 = 120.
+- lint clean, tsc src clean, py_compile clean, dev.log clean.
+
+**Deploy (session 4):** GitHub push (voice manager + manifest + tests + docs),
+Vercel redeploy (archive=tgz recipe), CF Pages landing updated. R2 pending user action.
+
+**Gotchas (new):**
+- agent-browser `text=` selectors can miss; prefer id-scoped `document.getElementById`
+  + native value setter + dispatchEvent('input') for React-controlled inputs
+  (direct .value assignment does NOT update React state).
+- Radix SelectTrigger renders a <button> — `querySelector('button')` inside a form
+  grabs the trigger, not your submit button. Give the real one an id.
+- `grid` without a base `grid-cols-1` lets items size to max-content — mobile blowout.
+  Always write `grid grid-cols-1 … sm:grid-cols-N`.
+- bun --hot on index.ts: queue/active download state is LOST on reload (files on disk
+  persist); re-check via /api/models and re-queue missing.
+- The Bash tool wrapper SIGTERMs process groups ~seconds after the command exits —
+  always `setsid nohup … < /dev/null & disown` for long-running services.

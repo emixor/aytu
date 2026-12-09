@@ -71,6 +71,22 @@ PIPER_VOICES = {
         "gender": "male",
         "license": "rhasspy/piper-voices ru_RU dmitri",
     },
+    "kk-iseke": {
+        "engine": "piper",
+        "lang": "kk",
+        "path": os.path.join(VOICES_DIR, "kk", "kk_KZ-iseke-x_low.onnx"),
+        "name": "Iseke (Kazakh, x_low)",
+        "gender": "female",
+        "license": "rhasspy/piper-voices kk_KZ iseke (x_low)",
+    },
+    "ru-ruslan": {
+        "engine": "piper",
+        "lang": "ru",
+        "path": os.path.join(VOICES_DIR, "ru", "ru_RU-ruslan-medium.onnx"),
+        "name": "Ruslan (Russian)",
+        "gender": "male",
+        "license": "rhasspy/piper-voices ru_RU ruslan",
+    },
 }
 
 MMS_VOICES = {
@@ -79,9 +95,19 @@ MMS_VOICES = {
         "lang": "uz",
         "path": os.path.join(VOICES_DIR, "uz", "mms-uzb-cyrillic.onnx"),
         "tokens": os.path.join(VOICES_DIR, "uz", "mms-uzb-tokens.txt"),
+        "translit": "uz-latin-cyrillic",
         "name": "MMS (Uzbek)",
         "gender": "female",
         "license": "CC-BY-NC-4.0 (Meta MMS)",
+    },
+    "kk-mms": {
+        "engine": "mms",
+        "lang": "kk",
+        "path": os.path.join(VOICES_DIR, "kk", "mms-kaz.onnx"),
+        "tokens": os.path.join(VOICES_DIR, "kk", "mms-kaz-tokens.txt"),
+        "name": "MMS (Kazakh)",
+        "gender": "female",
+        "license": "CC-BY-NC-4.0 (Meta MMS), ONNX davron112",
     },
 }
 
@@ -135,7 +161,7 @@ class LRU:
                 self.items.pop(oldest)
 
 
-_lru = LRU(maxsize=2)
+_lru = LRU(maxsize=3)
 
 # Piper
 try:
@@ -216,31 +242,51 @@ def synth_piper(voice_key, text, speed, out_path):
 
 def synth_mms(voice_key, text, speed, out_path):
     eng = get_engine(voice_key)
-    cyr = uz_latin_to_cyrillic(text)
-    # normalize + tokenize with blank interleave (HF VitsTokenizer add_blank)
-    cyr = re.sub(r"\s+", " ", cyr.strip())
-    ids = []
-    for i, c in enumerate(cyr):
-        if c == " ":
-            ids.append(eng["tokens"].get(" ", 44))
-        elif c in eng["tokens"]:
-            ids.append(eng["tokens"][c])
-        else:
-            continue
-        if i < len(cyr) - 1:
-            ids.append(0)  # blank
-    if not ids:
-        raise RuntimeError("empty token sequence")
-    x = np.array([ids], dtype=np.int64)
-    xlen = np.array([len(ids)], dtype=np.int64)
-    audio, _ = eng["session"].run(None, {
-        "x": x,
-        "x_length": xlen,
-        "noise_scale": np.array([0.667], dtype=np.float32),
-        "length_scale": np.array([1.0 / clamp_speed(speed)], dtype=np.float32),
-        "noise_scale_w": np.array([0.8], dtype=np.float32),
-    })
-    data = (np.clip(audio[0][0], -1.0, 1.0) * 32767).astype(np.int16)
+    cfg = MMS_VOICES[voice_key]
+    # Uzbek model is Cyrillic-only: apply Latin->Cyrillic translit when configured
+    # (Kazakh input is already Cyrillic — no translit for kk-mms).
+    if cfg.get("translit") == "uz-latin-cyrillic":
+        text = uz_latin_to_cyrillic(text)
+    cyr = re.sub(r"\s+", " ", text.strip())
+    session = eng["session"]
+    input_names = {i.name for i in session.get_inputs()}
+    speed_mode = "server"
+    if "x" in input_names:
+        # ---- raw MMS graph (x/x_length/noise/length inputs) — server-side speed
+        ids = []
+        for i, c in enumerate(cyr):
+            if c == " ":
+                ids.append(eng["tokens"].get(" ", 44))
+            elif c in eng["tokens"]:
+                ids.append(eng["tokens"][c])
+            else:
+                continue
+            if i < len(cyr) - 1:
+                ids.append(0)  # blank interleave (fairseq VITS convention)
+        if not ids:
+            raise RuntimeError("empty token sequence")
+        x = np.array([ids], dtype=np.int64)
+        audio, _ = session.run(None, {
+            "x": x,
+            "x_length": np.array([len(ids)], dtype=np.int64),
+            "noise_scale": np.array([0.667], dtype=np.float32),
+            "length_scale": np.array([1.0 / clamp_speed(speed)], dtype=np.float32),
+            "noise_scale_w": np.array([0.8], dtype=np.float32),
+        })
+        data = (np.clip(audio[0][0], -1.0, 1.0) * 32767).astype(np.int16)
+    else:
+        # ---- HF transformers export (input_ids + attention_mask).
+        # The graph applies blank interleaving internally; noise/length scales
+        # are baked in, so speed must be compensated client-side (playbackRate).
+        ids = [eng["tokens"][c] for c in cyr if c in eng["tokens"]]
+        if not ids:
+            raise RuntimeError("empty token sequence")
+        input_ids = np.array([ids], dtype=np.int64)
+        attention = np.ones_like(input_ids)
+        out = session.run(None, {"input_ids": input_ids, "attention_mask": attention})
+        wave_out = out[0]  # 'waveform' [N, n_samples]
+        data = (np.clip(wave_out[0], -1.0, 1.0) * 32767).astype(np.int16)
+        speed_mode = "client"
     # add 150ms trailing silence for natural pacing
     data = np.concatenate([data, np.zeros(int(0.15 * 16000), dtype=np.int16)])
     with wave.open(out_path, "wb") as w:
@@ -248,7 +294,7 @@ def synth_mms(voice_key, text, speed, out_path):
         w.setsampwidth(2)
         w.setframerate(16000)
         w.writeframes(data.tobytes())
-    return {"sampleRate": 16000, "duration": len(data) / 16000}
+    return {"sampleRate": 16000, "duration": len(data) / 16000, "speedMode": speed_mode}
 
 
 def cache_key(text, voice, speed):
@@ -262,18 +308,42 @@ def cache_key(text, voice, speed):
 
 def handle(req):
     action = req.get("action")
+
+    # dynamic registration of custom voices (installed from user URLs at runtime)
+    voice = req.get("voice")
+    if voice and voice not in ALL_VOICES and req.get("path") and req.get("engine"):
+        engine = req["engine"]
+        cfg = {
+            "engine": engine,
+            "lang": req.get("lang", "kk"),
+            "path": req["path"],
+            "name": req.get("name", voice),
+            "gender": req.get("gender", "female"),
+            "license": req.get("license", "custom (user-provided)"),
+        }
+        if req.get("tokens"):
+            cfg["tokens"] = req["tokens"]
+        if engine == "piper":
+            PIPER_VOICES[voice] = cfg
+        elif engine == "mms":
+            MMS_VOICES[voice] = cfg
+        ALL_VOICES[voice] = cfg
+
     if action == "ping":
         return {"ok": True, "piper": _HAVE_PIPER, "onnxruntime": _HAVE_ORT}
     if action == "voices":
         out = {}
         for key, cfg in ALL_VOICES.items():
+            avail = os.path.exists(cfg["path"])
+            if "tokens" in cfg and not os.path.exists(cfg["tokens"]):
+                avail = False
             out[key] = {
                 "engine": cfg["engine"],
                 "lang": cfg["lang"],
                 "name": cfg["name"],
                 "gender": cfg["gender"],
                 "license": cfg["license"],
-                "available": os.path.exists(cfg["path"]),
+                "available": avail,
             }
         return {"ok": True, "voices": out}
     if action == "synthesize":
@@ -286,14 +356,27 @@ def handle(req):
             return {"ok": False, "error": f"unknown voice {voice}"}
         key = cache_key(text, voice, speed)
         out_path = req.get("out") or os.path.join(CACHE_DIR, f"{key}.wav")
-        if not os.path.exists(out_path):
+        meta_path = out_path + ".json"
+        if os.path.exists(out_path) and os.path.exists(meta_path):
+            # cache hit — speedMode/sampleRate/duration come from the sidecar
+            try:
+                with open(meta_path, encoding="utf-8") as mf:
+                    info = json.load(mf)
+            except Exception:
+                info = {}
+        else:
             if voice in PIPER_VOICES:
                 info = synth_piper(voice, text, speed, out_path)
             else:
                 info = synth_mms(voice, text, speed, out_path)
-        else:
-            with wave.open(out_path, "rb") as w:
-                info = {"sampleRate": w.getframerate(), "duration": w.getnframes() / w.getframerate()}
+            info.setdefault("speedMode", "server")
+            try:
+                with open(meta_path, "w", encoding="utf-8") as mf:
+                    json.dump({"speedMode": info.get("speedMode", "server"),
+                               "sampleRate": info.get("sampleRate"),
+                               "duration": info.get("duration")}, mf)
+            except Exception:
+                pass
         return {"ok": True, "path": out_path, "key": key, **info}
     return {"ok": False, "error": f"unknown action {action}"}
 

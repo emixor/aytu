@@ -11,17 +11,25 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
+import { Progress } from "@/components/ui/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { useToast } from "@/hooks/use-toast";
 import {
   AudioWaveform,
   BadgeCheck,
   Cloud,
   Gauge,
+  HardDriveDownload,
   Laptop,
+  Loader2,
   Play,
+  RefreshCw,
+  ShieldCheck,
   Smartphone,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
 
 /**
@@ -108,6 +116,9 @@ export function TtsLab() {
   const [playing, setPlaying] = useState<string | null>(null);
   const [latency, setLatency] = useState<Record<string, number>>({});
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const { toast } = useToast();
+  const [refreshSignal, setRefreshSignal] = useState(0);
+  const refreshManager = () => setRefreshSignal((s) => s + 1);
 
   useEffect(() => {
     fetch("/api/voices")
@@ -170,13 +181,26 @@ export function TtsLab() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, lang, voice, speed, engine }),
       });
-      if (!res.ok) throw new Error(String(res.status));
+      if (!res.ok) {
+        // voice missing — the server started an automatic background download
+        const err = await res.json().catch(() => ({}));
+        if (err.downloading) {
+          toast({
+            title: t(lang, "vmDlStarted"),
+            description: `${voice} — ${t(lang, "vmAutoNote")}`,
+          });
+          refreshManager();
+        }
+        throw new Error(String(res.status));
+      }
       const blob = await res.blob();
       const ms = Math.round(performance.now() - t0);
       setLatency((l) => ({ ...l, [key]: ms }));
       const url = URL.createObjectURL(blob);
       audioRef.current?.pause();
       const audio = new Audio(url);
+      // engines that cannot bake speed server-side (e.g. MMS transformers export)
+      if (res.headers.get("X-Aytu-Speed-Mode") === "client" && speed !== 1) audio.playbackRate = speed;
       audioRef.current = audio;
       await audio.play();
       audio.onended = () => setPlaying(null);
@@ -244,7 +268,7 @@ export function TtsLab() {
       {/* controls */}
       <Card className="mb-4">
         <CardContent className="flex flex-col gap-4 py-4">
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
             <div>
               <Label className="text-sm font-bold" htmlFor="tts-text">
                 {t(lang, "ttsSampleText")}
@@ -279,8 +303,11 @@ export function TtsLab() {
         </CardContent>
       </Card>
 
+      {/* voice manager — install / monitor / recover voice models */}
+      <VoiceManager lang={lang} onRefreshNeeded={refreshSignal} />
+
       {/* voice comparison cards */}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {/* local voices */}
         {localForLang.map(([key, v]) => (
           <VoiceCard
@@ -350,7 +377,7 @@ export function TtsLab() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {engineCards.map(({ engine: e, voiceId, voiceLabel }) => {
               const key = `engine-${e.id}-${voiceId}`;
               const forLang = e.langs.includes(lang);
@@ -472,6 +499,384 @@ export function TtsLab() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Voice Manager — install / monitor / recover voice models
+// ---------------------------------------------------------------------------
+
+interface ModelVoice {
+  id: string;
+  engine: string;
+  lang: string;
+  name: string;
+  gender: string;
+  tier?: string;
+  license?: string;
+  sizeBytes?: number;
+  recommended?: boolean;
+  previewUrl?: string;
+  state: { status: string; verified?: boolean; downloadId?: string; error?: string };
+}
+interface DownloadInfo {
+  id: string;
+  voiceId?: string;
+  label: string;
+  status: string;
+  percent: number;
+  bytesTotal: number;
+  bytesDone: number;
+  speedBps: number;
+  etaSec: number;
+  error?: string;
+}
+
+function mb(n: number): string {
+  return `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)} MB`;
+}
+function etaText(sec: number): string {
+  if (sec < 0 || !Number.isFinite(sec)) return "…";
+  if (sec < 90) return `${Math.round(sec)}s`;
+  return `${Math.round(sec / 60)}m`;
+}
+
+function VoiceManager({ lang, onRefreshNeeded }: { lang: Lang; onRefreshNeeded: number }) {
+  const { toast } = useToast();
+  const [models, setModels] = useState<ModelVoice[]>([]);
+  const [custom, setCustom] = useState<ModelVoice[]>([]);
+  const [dl, setDl] = useState<{ active: DownloadInfo | null; queue: DownloadInfo[]; history: DownloadInfo[] }>({
+    active: null,
+    queue: [],
+    history: [],
+  });
+  const [deps, setDeps] = useState<string>("unknown");
+  const [urlOpen, setUrlOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [vname, setVname] = useState("");
+  const [vengine, setVengine] = useState<"piper" | "mms">("piper");
+  const [urlErr, setUrlErr] = useState("");
+  const prevStatus = useRef<Record<string, string>>({});
+  const prevIds = useRef<Set<string>>(new Set());
+
+  async function load(silent = true) {
+    try {
+      const res = await fetch("/api/voices");
+      if (!res.ok) return;
+      const d = await res.json();
+      const models_ = (d.models ?? []) as ModelVoice[];
+      const dl_ = d.downloads ?? { active: null, queue: [], history: [] };
+      setModels(models_);
+      setCustom((d.custom ?? []) as ModelVoice[]);
+      setDl(dl_);
+      setDeps(String(d.deps?.deps ?? d.depsState ?? "unknown"));
+
+      // toast on download transitions
+      const all = [dl_.active, ...dl_.queue, ...dl_.history].filter(Boolean) as DownloadInfo[];
+      for (const x of all) {
+        const before = prevStatus.current[x.id];
+        if (before && before !== x.status) {
+          if (x.status === "done") toast({ title: t(lang, "vmDlDone"), description: x.label });
+          if (x.status === "error") toast({ title: t(lang, "vmDlFailed"), description: x.error ?? "" });
+        }
+        if (!prevIds.current.has(x.id) && x.status !== "done") {
+          if (!silent) toast({ title: t(lang, "vmDlStarted"), description: x.label });
+          else if (x.status === "downloading") toast({ title: t(lang, "vmDlStarted"), description: x.label });
+        }
+        prevStatus.current[x.id] = x.status;
+        prevIds.current.add(x.id);
+      }
+    } catch {
+      /* service down — badges show it */
+    }
+  }
+
+  // initial + periodic refresh: fast poll while anything is in flight, slow otherwise
+  const busy = !!dl.active || dl.queue.length > 0 || deps === "installing";
+  useEffect(() => {
+    let alive = true;
+    // first load deferred to a timer callback (no synchronous setState in effect)
+    const t0 = setTimeout(() => alive && load(false), 0);
+    const iv = setInterval(() => alive && load(), busy ? 1500 : 15000);
+    return () => {
+      alive = false;
+      clearTimeout(t0);
+      clearInterval(iv);
+    };
+  }, [onRefreshNeeded, lang, busy]);
+
+  async function install(id: string) {
+    await fetch("/api/voices/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
+    load();
+  }
+  async function installRecommended() {
+    const ids = models
+      .filter((m) => m.recommended && m.state.status !== "installed")
+      .map((m) => m.id);
+    if (!ids.length) return;
+    toast({ title: t(lang, "vmDlStarted"), description: ids.join(", ") });
+    await fetch("/api/voices/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }).catch(() => {});
+    load();
+  }
+  async function cancelDl(id: string) {
+    await fetch("/api/voices/downloads/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
+    load();
+  }
+  async function retryDl(id: string) {
+    await fetch("/api/voices/downloads/retry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
+    load();
+  }
+  async function installFromUrl() {
+    setUrlErr("");
+    const u = url.trim();
+    const n = vname.trim().toLowerCase();
+    if (!/^https?:\/\/.+\.onnx(\?.*)?$/.test(u) || !/^[a-z][a-z0-9-]{1,30}$/.test(n)) {
+      setUrlErr(t(lang, "vmUrlBad"));
+      return;
+    }
+    const res = await fetch("/api/voices/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: u, name: n, lang, engine: vengine }),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => ({}));
+    if (!res || !res.ok) {
+      setUrlErr(String(data?.error ?? t(lang, "vmUrlBad")));
+      return;
+    }
+    toast({ title: t(lang, "vmDlStarted"), description: `${n} (${vengine})` });
+    setUrlOpen(false);
+    setUrl("");
+    setVname("");
+    load();
+  }
+  function preview(u: string) {
+    const a = new Audio(u);
+    a.play().catch(() => {});
+  }
+
+  const installedCount = models.filter((m) => m.state.status === "installed").length;
+  const missingRecommended = models.filter((m) => m.recommended && m.state.status !== "installed");
+  const active = dl.active;
+  const history = dl.history.filter((h) => h.status === "error" || h.status === "canceled");
+
+  return (
+    <Card className="mb-4">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          <HardDriveDownload className="size-4 text-primary" /> {t(lang, "vmTitle")}
+          <Badge variant="secondary" className="font-bold">
+            {installedCount}/{models.length} {t(lang, "vmInstalledCount")}
+          </Badge>
+          {deps === "installing" && (
+            <Badge variant="outline" className="gap-1.5 font-bold text-amber-600">
+              <Loader2 className="size-3 animate-spin" /> {t(lang, "vmDepsInstalling")}
+            </Badge>
+          )}
+          {deps === "error" && (
+            <Badge variant="destructive" className="font-bold">{t(lang, "vmDepsError")}</Badge>
+          )}
+        </CardTitle>
+        <p className="text-xs font-semibold text-muted-foreground">{t(lang, "vmHint")}</p>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {/* active download */}
+        {active && (
+          <div className="rounded-xl border p-3" role="status" aria-label={`downloading ${active.label}`}>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <p className="truncate text-sm font-extrabold">
+                <Loader2 className="mr-1 inline size-3.5 animate-spin text-primary" />
+                {active.label}
+              </p>
+              <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs font-bold" onClick={() => cancelDl(active.id)}>
+                <X className="size-3" /> {t(lang, "vmCancel")}
+              </Button>
+            </div>
+            <Progress value={active.percent} className="h-2.5" aria-label={`${active.percent}%`} />
+            <p className="mt-1.5 text-xs font-bold text-muted-foreground">
+              {active.percent}% · {mb(active.bytesDone)}/{mb(active.bytesTotal)} ·{" "}
+              {(active.speedBps / 1e6).toFixed(1)} {t(lang, "vmSpeed")} ·{" "}
+              {t(lang, "vmEtaLeft")} {etaText(active.etaSec)}
+            </p>
+          </div>
+        )}
+        {/* queue */}
+        {dl.queue.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+            <span className="text-muted-foreground">{t(lang, "vmQueueLabel")}:</span>
+            {dl.queue.map((q) => (
+              <Badge key={q.id} variant="outline" className="gap-1">
+                <Loader2 className="size-3 animate-spin" /> {q.label}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {/* model grid */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {[...models, ...custom].map((m) => {
+            const st = m.state.status;
+            const dlMatch = st === "downloading" ? active : st === "queued" ? dl.queue.find((q) => q.voiceId === m.id) : undefined;
+            const dlErr = st === "error" || st === "canceled" ? history.find((h) => h.voiceId === m.id) ?? dl.history.find((h) => h.voiceId === m.id) : undefined;
+            return (
+              <div
+                key={m.id}
+                className={cn(
+                  "flex flex-col gap-2 rounded-xl border p-3",
+                  st === "installed" ? "border-border" : st === "error" ? "border-destructive/40" : "border-dashed"
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold">{m.name}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                      <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{m.lang}</Badge>
+                      <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{m.engine}</Badge>
+                      {m.sizeBytes ? <span>{mb(m.sizeBytes)}</span> : null}
+                    </p>
+                  </div>
+                  {st === "installed" && (
+                    <Badge className="gap-1 bg-primary text-primary-foreground">
+                      <BadgeCheck className="size-3" /> {t(lang, "vmInstalled")}
+                    </Badge>
+                  )}
+                  {st === "error" && <Badge variant="destructive" className="font-bold">{t(lang, "vmError")}</Badge>}
+                </div>
+
+                {m.license && <p className="truncate text-[11px] font-semibold text-muted-foreground">{m.license}</p>}
+
+                {st === "installed" && m.state.verified && (
+                  <p className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground">
+                    <ShieldCheck className="size-3 text-primary" /> {t(lang, "vmVerified")}
+                  </p>
+                )}
+
+                {st === "installed" && m.previewUrl && (
+                  <Button variant="outline" size="sm" className="h-7 w-fit gap-1.5 px-2.5 text-xs font-bold" onClick={() => preview(m.previewUrl!)}>
+                    <Play className="size-3 fill-current" /> {t(lang, "vmPreview")}
+                  </Button>
+                )}
+
+                {st === "missing" && (
+                  <div className="mt-auto flex items-center gap-2">
+                    {m.previewUrl && (
+                      <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2.5 text-xs font-bold" onClick={() => preview(m.previewUrl!)}>
+                        <Play className="size-3 fill-current" /> {t(lang, "vmPreview")}
+                      </Button>
+                    )}
+                    <Button size="sm" className="h-7 gap-1.5 px-2.5 text-xs font-bold" onClick={() => install(m.id)}>
+                      <HardDriveDownload className="size-3" /> {t(lang, "vmInstall")}
+                    </Button>
+                  </div>
+                )}
+
+                {dlMatch && (
+                  <div className="mt-auto">
+                    <Progress value={dlMatch.percent} className="h-2" aria-label={`${dlMatch.percent}%`} />
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-bold text-muted-foreground">
+                        {dlMatch.percent}% · {(dlMatch.speedBps / 1e6).toFixed(1)} {t(lang, "vmSpeed")} · {t(lang, "vmEtaLeft")} {etaText(dlMatch.etaSec)}
+                      </p>
+                      <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px] font-bold" onClick={() => cancelDl(dlMatch.id)}>
+                        <X className="size-3" /> {t(lang, "vmCancel")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {dlErr && (
+                  <div className="mt-auto flex items-center gap-2">
+                    <p className="truncate text-[11px] font-bold text-destructive" title={dlErr.error ?? ""}>
+                      {dlErr.error ?? t(lang, "vmError")}
+                    </p>
+                    <Button variant="outline" size="sm" className="ml-auto h-7 shrink-0 gap-1.5 px-2.5 text-xs font-bold" onClick={() => retryDl(dlErr.id)}>
+                      <RefreshCw className="size-3" /> {t(lang, "vmRetry")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* actions row */}
+        <div className="flex flex-wrap items-center gap-2">
+          {missingRecommended.length > 0 && (
+            <Button size="sm" className="gap-2 font-bold" onClick={installRecommended}>
+              <HardDriveDownload className="size-4" /> {t(lang, "vmInstallRecommended")}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" className="gap-2 font-bold" onClick={() => setUrlOpen((v) => !v)} aria-expanded={urlOpen}>
+            {t(lang, "vmFromUrl")}
+          </Button>
+          <p className="ml-auto max-w-xs text-right text-[11px] font-semibold text-muted-foreground">{t(lang, "vmAutoNote")}</p>
+        </div>
+
+        {/* install from URL form */}
+        {urlOpen && (
+          <div className="grid gap-3 rounded-xl border border-dashed p-3 sm:grid-cols-[2fr_1fr_auto_auto]">
+            <div>
+              <Label className="text-xs font-bold" htmlFor="vm-url">URL (.onnx)</Label>
+              <Input id="vm-url" className="mt-1 h-8 text-xs" placeholder="https://…/voice.onnx" value={url} onChange={(e) => setUrl(e.target.value)} />
+            </div>
+            <div>
+              <Label className="text-xs font-bold" htmlFor="vm-name">{t(lang, "vmName")}</Label>
+              <Input id="vm-name" className="mt-1 h-8 text-xs" placeholder="my-kk-voice" value={vname} onChange={(e) => setVname(e.target.value)} />
+            </div>
+            <div>
+              <Label className="text-xs font-bold">{t(lang, "vmEngine") ?? "engine"}</Label>
+              <Select value={vengine} onValueChange={(v) => setVengine(v as "piper" | "mms")}>
+                <SelectTrigger className="mt-1 h-8 w-28 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="piper">piper</SelectItem>
+                  <SelectItem value="mms">mms</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end">
+              <Button id="vm-go" size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={installFromUrl}>
+                <HardDriveDownload className="size-3.5" /> {t(lang, "vmGo")}
+              </Button>
+            </div>
+            {urlErr && <p className="col-span-full text-xs font-bold text-destructive">{urlErr}</p>}
+            <p className="col-span-full text-[11px] font-semibold text-muted-foreground">{t(lang, "vmFromUrlHint")}</p>
+          </div>
+        )}
+
+        {/* recent failures */}
+        {history.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs font-bold text-muted-foreground">{t(lang, "vmRecentLabel")}:</p>
+            {history.slice(0, 4).map((h) => (
+              <div key={h.id} className="flex items-center gap-2 text-xs font-semibold">
+                <span className="truncate text-muted-foreground">{h.label}</span>
+                <Button variant="ghost" size="sm" className="ml-auto h-6 gap-1 px-2 text-[11px] font-bold" onClick={() => retryDl(h.id)}>
+                  <RefreshCw className="size-3" /> {t(lang, "vmRetry")}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function VoiceCard({
   icon,
   title,
@@ -505,7 +910,7 @@ function VoiceCard({
     <Card className={muted ? "opacity-90" : ""}>
       <CardContent className="flex flex-col gap-3 py-4">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span
               className={`grid size-10 shrink-0 place-items-center rounded-xl ${
                 recommended ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
