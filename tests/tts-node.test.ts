@@ -154,8 +154,10 @@ describe("node TTS engine", () => {
     check("remote-check live voices", (liveBody.voiceCount ?? 0) >= 5, String(liveBody.voiceCount));
   });
 
-  test("engine=remote without remoteUrl falls back to local chain", async () => {
-    const res = await synth("remote", "Сәлем", "kk");
+  test("engine=remote with unreachable remote falls back to local chain", async () => {
+    // explicit dead remoteUrl makes the test deterministic regardless of env
+    const qs = new URLSearchParams({ text: "Сәлем", lang: "kk", engine: "remote", remoteUrl: "http://localhost:3999" });
+    const res = await fetch(`${APP}/api/tts?${qs.toString()}`);
     check("remote fallback 200", res.status === 200, String(res.status));
     const served = res.headers.get("X-Aytu-Engine");
     check("remote fallback served by local/node", served === "local" || served === "node", String(served));

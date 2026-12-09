@@ -27,7 +27,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, cpSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const PORT = 3098;
+// random port per run — immune to leaked servers from earlier runs
+const PORT = 3090 + Math.floor(Math.random() * 100);
 const BASE = `http://localhost:${PORT}`;
 const APP = "http://localhost:3000";
 const SELFHOST_DIR = join(import.meta.dir, "..", "selfhost");
@@ -72,7 +73,7 @@ describe("selfhost TTS API", () => {
   }, 60000);
 
   afterAll(() => {
-    proc?.kill("SIGTERM");
+    proc?.kill("SIGKILL");
   });
 
   test("health + landing + voices", async () => {

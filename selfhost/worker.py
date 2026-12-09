@@ -161,7 +161,7 @@ class LRU:
                 self.items.pop(oldest)
 
 
-_lru = LRU(maxsize=2)
+_lru = LRU(maxsize=int(os.environ.get("AYTU_LRU", "2")))
 
 # Piper
 try:

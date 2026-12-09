@@ -207,8 +207,10 @@ describe("GET /api/voices engine registry", () => {
     expect(byId.cartesia.configured).toBe(true);
     expect(byId.deepgram.configured).toBe(true);
     expect(byId.gtranslate.configured).toBe(true);
-    expect(d.chains.ru).toEqual(["local", "cartesia", "gtranslate", "cloud"]);
-    expect(d.chains.kk).toEqual(["local", "cloud"]);
+    // 'remote' appears when a remote API is configured (env or profile)
+    const strip = (a: string[]) => a.filter((x) => x !== "remote");
+    expect(strip(d.chains.ru)).toEqual(["local", "cartesia", "gtranslate", "cloud"]);
+    expect(strip(d.chains.kk)).toEqual(["local", "cloud"]);
   }, 30_000);
 });
 
