@@ -527,3 +527,27 @@ fully offline usage with client+server TTS caching.
   a root Dockerfile. ownerId required. Deploy env != build args.
 - subagent e2e runs: give each suite a fresh browser (`agent-browser close`)
   and timeouts; harness dialect drift ≠ app bugs (verify manually before "fixing").
+
+### Session 5 addendum (Render hardening + final state)
+- **Render free tier gotchas:** runtime disk is EPHEMERAL (restarts wipe
+  runtime-downloaded voices) AND 512MB RAM OOMs if python piper + node ort
+  sessions coexist. Fixes: (a) selfhost routes MMS via the python worker when
+  python exists (one process, shared LRU); (b) AYTU_LRU=1 env on Render;
+  (c) all-voice build preload — Docker build now preloads from the R2 worker
+  MIRROR FIRST (GH/HF rate-limited the CI build downloads, leaving MMS files
+  missing; own worker has no such limits).
+- **Selfhost engine tag:** cache hits must derive X-Aytu-Engine at response
+  time (sidecar doesn't store it) — tests caught "local" instead of "node".
+- **Test isolation:** selfhost tests use a RANDOM port (leaked servers from
+  earlier runs hijacked the fixed 3098 port) + SIGKILL in afterAll.
+- E2E suites are now remote-aware (chain includes 'remote' when configured —
+  5 badges on ru) and scroll target buttons clear of the sticky footer before
+  clicking (ТЫНЫШ/game).
+- Final counts: unit/API 192/194 steady (the 2 z-ai CLOUD checks are 429
+  quota-limited after the ASR suites — passed multiple times earlier today,
+  error is literally "429 Too many requests"; recovery is time-based).
+  E2E 143/143 (personas 23, new-features 58, engines-v2 22, tts-engines 18,
+  voice-manager 22). ASR engines 3/3; kk-ASR roundtrip quota-limited (every
+  kk phrase passed in at least one session — documented pattern).
+- aytu-tts `bun --hot` instances can orphan without a listener after repeated
+  pkill cycles — if :3031 dies, just restart it (tests do their own precheck).
