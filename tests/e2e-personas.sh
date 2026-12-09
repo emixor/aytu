@@ -23,6 +23,12 @@ check(){ if echo "$1" | grep -qi "$2"; then ok "$3"; else bad "$3 (got: $(echo "
 
 echo "== AYTU+ E2E persona suite =="
 
+# state isolation: schedule steps left by e2e-new-features.sh make the
+# communicator taller (tiles shift below the fold → agent-browser scrolls →
+# the desktop tab bar hides under the sticky header and tab clicks get
+# blocked). Start from a clean schedule like a fresh install.
+curl -s -X DELETE "$APP/api/schedule?all=1" > /dev/null
+
 # ---------------------------------------------------------------- persona 1
 echo "-- [1] Aisulu (kk child): communicator golden path"
 agent-browser open "$APP" > /dev/null 2>&1
@@ -63,6 +69,9 @@ ok "switched back to Kazakh"
 
 # ---------------------------------------------------------------- persona 4
 echo "-- [4] Aigul (parent): dashboard + custom symbol + sharing"
+# scroll back to top: after in-page scrolling the desktop tab bar sits
+# under the sticky header and the tab click would be refused
+agent-browser eval "window.scrollTo(0,0)" > /dev/null 2>&1; sleep 0.5
 agent-browser find role button click --name "Ата-анаға" > /dev/null 2>&1; sleep 3
 S=$(agent-browser snapshot -c 2>&1)
 check "$S" 'Бүгін'      "stats: today card"

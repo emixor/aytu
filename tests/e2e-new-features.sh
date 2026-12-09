@@ -45,7 +45,13 @@ close_dialogs() {
 echo "== AYTU+ E2E: new features =="
 
 # ---------------------------------------------------------- state reset
-curl -s -X PATCH "$APP/api/schedule" -H "Content-Type: application/json" -d '{"resetDone":true}' > /dev/null
+# schedule: clear leftovers, then seed exactly two fresh steps (the Кесте
+# checks below need a NOW and a NEXT slot — previously this relied on
+# steps left over in the DB from earlier runs, which e2e-personas.sh now
+# clears for its own isolation)
+curl -s -X DELETE "$APP/api/schedule?all=1" > /dev/null
+curl -s -X POST "$APP/api/schedule" -H "Content-Type: application/json" -d '{"titleKk":"Ояну","titleRu":"Проснуться","titleUz":"Uyganish"}' > /dev/null
+curl -s -X POST "$APP/api/schedule" -H "Content-Type: application/json" -d '{"titleKk":"Мектеп","titleRu":"Школа","titleUz":"Maktab"}' > /dev/null
 curl -s -X PUT "$APP/api/profile" -H "Content-Type: application/json" -d '{"highContrast":false,"reducedMotion":false,"gridDensity":"auto","language":"kk"}' > /dev/null
 
 agent-browser open "$APP" > /dev/null 2>&1
@@ -205,6 +211,9 @@ close_dialogs
 
 # ---------------------------------------------------------------- 7. Parent: new tools
 echo "-- [7] Parent mode: Ана дауысы + Мемлекет көмегі + паспорт + a11y"
+# scroll back to top first: after the game rounds the page is scrolled down
+# and the desktop tab bar sits under the sticky header (click gets refused)
+agent-browser eval "window.scrollTo(0,0)" > /dev/null 2>&1; sleep 0.5
 S=$(snapshot)
 PAR_REF=$(ref_of "$(echo "$S" | grep 'button "Ата-анаға"')")
 agent-browser click "@$PAR_REF" > /dev/null 2>&1; sleep 3

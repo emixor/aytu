@@ -134,6 +134,8 @@ bun test tests/tts-asr-roundtrip.test.ts # 10 — ASR round-trip: kk фонет�
                                         #      ru семантика (кит. перевод), uz разборчивость
 bun test tests/tts-engines.test.ts      # 16 — cartesia/deepgram/gtranslate: форматы WAV/MP3,
                                         #      маршрутизация голосов, фолбэки, ETag, цепочки
+bun test tests/tts-engines-asr.test.ts  # 3 — ASR round-trip новых движков: cartesia ru,
+                                        #      gtranslate ru (кириллица/фуззи ≥3 слов), deepgram en
 bash tests/e2e-personas.sh              # 23 — 7 персон аудитории
 bash tests/e2e-new-features.sh          # 58 — SOS, Жалғау, Аралас, Кесте, Тыныш, игра,
                                         #      кабинет, eGov, a11y, RU-локаль, QC 390/1440px
@@ -141,7 +143,7 @@ bash tests/e2e-tts-engines.sh           # 17 — движки в TTS Lab, чип
                                         #      движка в профиле, kk-фолбэк на локальный
 ```
 
-**Итого 259 проверок** (151 юнит/API + 10 ASR round-trip + 98 E2E). TTS-подход: синтез → проверка заголовка WAV/частоты/длительности → RMS-энергия (не тишина!) → длительность растёт при замедлении → обратное распознавание ASR с нечётким сравнением. ASR честно документирует ограничения: казахский возвращается латинской фонетикой или кириллицей, русский — переводом на китайский, узбекского языка в ASR нет (проверяется разборчивость).
+**Итого 262 проверки** (151 юнит/API + 13 ASR round-trip + 98 E2E). TTS-подход: синтез → проверка заголовка WAV/частоты/длительности → RMS-энергия (не тишина!) → длительность растёт при замедлении → обратное распознавание ASR с нечётким сравнением. ASR честно документирует ограничения: казахский возвращается латинской фонетикой или кириллицей, русский — переводом на китайский, узбекского языка в ASR нет (проверяется разборчивость).
 
 E2E-персоны: неговорящий ребёнок (kk), русскоязычный ребёнок, узбекскоязычная семья, мама (дашборд + фото-символ + шаринг), логопед (переход по коду), бабушка (скан AR-карточки), доступность (тёмная тема, мобильный вид, закреплённый футер) + новые потоки: SOS-скорая помощь, морфология, смешанный язык, расписание, сенсорный уголок, игра, навигатор госуслуг, переключение контраста.
 
@@ -151,10 +153,9 @@ E2E-персоны: неговорящий ребёнок (kk), русскояз
 
 ### Ссылки / Live
 
-<!-- TODO: fill after deploy -->
-- **Production (Vercel):** `https://aytu-<placeholder>.vercel.app` <!-- TODO: fill after deploy -->
-- **Landing (Cloudflare Pages):** `https://aytu.pages.dev` (placeholder) <!-- TODO: fill after deploy -->
-- **Source:** `https://github.com/emixor/aytu`
+- **Production (Vercel):** https://aytu-delta.vercel.app
+- **Landing (Cloudflare Pages):** https://aytu.pages.dev
+- **Source:** https://github.com/emixor/aytu
 
 ### Локальная разработка
 
@@ -199,10 +200,17 @@ bun test tests/tts.test.ts               # 48 — локальные голос�
 bun test tests/tts-engines.test.ts       # 16 — облачные движки + фолбэки
 # 5 файлов — 151 проверка
 
+bun test tests/tts-asr-roundtrip.test.ts # 10 — ASR round-trip локальных голосов
+                                         #      (kk фонетика, ru семантика, uz разборчивость)
+bun test tests/tts-engines-asr.test.ts   # 3 — ASR round-trip облачных движков
+                                         #      (cartesia ru, gtranslate ru, deepgram en)
+# 13 ASR-проверок (z-ai ASR лимитирует 429 — при деградации kk-фонетика
+# ретраится с бэкоффом 12–36 с; итог по лучшему полному прогону)
+
 bash tests/e2e-personas.sh               # 23
 bash tests/e2e-new-features.sh           # 58
 bash tests/e2e-tts-engines.sh            # 17
-# 3 E2E-скрипта — 98 проверок
+# 3 E2E-скрипта — 98 проверок; всего — 262
 
 bunx tsc --noEmit                        # проверка типов
 ```

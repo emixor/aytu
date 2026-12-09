@@ -1,7 +1,7 @@
 # AYTU+ — Development Notes (live)
 
 > Working notes: codebase map, how everything works, implementation log, API keys.
-> Last updated: 2026-12-08 (session: feature expansion + heavy TTS testing)
+> Last updated: 2026-12-09 (session 3: multi-engine TTS + triple deployment)
 
 ## 1. Codebase map (as found at session start)
 
@@ -202,3 +202,78 @@ E2E (agent-browser):
 - 2GIS accessibility map (keys saved in §4)
 - Teacher multi-profile classroom mode
 - Telegram bot distribution channel
+
+### Session 3: multi-engine TTS + triple deployment (2026-12-09)
+
+**New cloud engines** (src/lib/tts-providers.ts — server-side, additive layer):
+- `cartesia` — Sonic (`model_id: sonic-latest`, sonic-2 sunsetted), ru+en, WAV pcm_f32le 44.1kHz.
+  Voices skylar + daniel (raw Cartesia UUIDs also accepted). Speed IS baked server-side via
+  experimental speed control: `{"speed":{"rate":1/speed}}` (probed live, HTTP 200).
+- `deepgram` — Aura 2 (`aura-2-andromeda-en` / `aura-asteria-en`), en only, MP3, **no speed
+  param** → client compensates with `audio.playbackRate` via
+  `SPEED_UNBAKED_ENGINES=["deepgram","gtranslate"]` (src/lib/speech.ts).
+- `gtranslate` — Google translate_tts (unofficial, keyless, `client=tw-ob`), ru/en only,
+  24kHz MP3; texts >190 chars are split into ≤3 chunks and concatenated. Demo fallback only.
+- Chain: `engineChain()` in src/lib/tts-server.ts; `auto` = [local, ...providersForLang(lang),
+  cloud] → ru: local→cartesia→gtranslate→cloud; en: local→deepgram→cartesia→gtranslate→cloud;
+  kk/uz: local→cloud.
+
+**Local voices now 6** (mini-service): + `kk-raya` (x_low tier — rhasspy piper-voices only
+ships x_low for raya), + `ru-dmitri` (medium).
+
+**Dead ends — do NOT retry:**
+- ElevenLabs: the "keys" in upload/APIKeys.txt are key IDs, not secrets
+  (400 `api_key_id_used_as_api_key`); multilingual v2 lacks kk anyway.
+- SpeechGen: token → "Wrong login info".
+- TTSMaker: CF-challenged (403) + session-bound API.
+- Gemini TTS: geo-blocked from this sandbox (HK egress) + free quota only 10/day.
+- gtranslate `tl=kk`: HTTP 400 — no Kazakh support in translate_tts.
+
+**Deploy (triple):**
+- Vercel — project `aytu` (prj_Mj8sz6dwlOQDavQX1cLVqjBGtgBN), https://aytu-delta.vercel.app.
+  MUST deploy with `--archive=tgz` (zip mode uploaded the 357MB voices/ dir despite .gitignore).
+  prisma `binaryTargets = ["native", "rhel-openssl-3.0.x"]` (NOT `linux-openssl-3.0.x` —
+  invalid target name). `DATABASE_URL=file:/tmp/aytu.db` + guarded /tmp seed in src/lib/db.ts
+  (VERCEL only; next.config.ts `outputFileTracingIncludes` ships db/ into the bundle).
+  buildCommand `prisma generate && bun run build`. On serverless the :3031 Piper service is
+  unreachable → ru falls back to cartesia, en to deepgram, kk/uz to the client browser engine
+  (documented gap). vercel CLI reads .vercel/project.json {projectId, orgId}.
+- Cloudflare Pages — https://aytu.pages.dev via wrangler@4.172.0 (4.172.1 unpublished —
+  ETARGET), direct upload from deploy/cloudflare-pages/ (31.5KB page + 117KB images).
+- GitHub — https://github.com/emixor/aytu.
+
+**New gotchas:**
+- PUT /api/profile zod enum must include the new engine ids (E2E caught it returning 400).
+- E2E subagents hit a 200-turn limit — keep each e2e script ≤ ~17 checks.
+- CF Pages hash-subdomain (*.pages.dev by hash) TLS fails from sandbox egress — fine from
+  the public internet.
+- z-ai cloud TTS rate-limits (429 → app 502) together with ASR — space the two cloud-engine
+  unit tests away from ASR suites, retry after the window clears.
+- E2E stability (fixed this session, uncommitted till now): after in-page scrolling the
+  desktop tab bar hides under the sticky header → tab clicks refused — `window.scrollTo(0,0)`
+  before switching tabs (e2e-personas.sh [4], e2e-new-features.sh [7]); schedule state leaks
+  between suites (e2e-new-features needs a NOW+NEXT slot, personas needs clean) → each script
+  now resets `/api/schedule` itself (`DELETE ?all=1`, then personas clears, features seeds 2).
+
+**Final verification (2026-12-09):**
+- unit/API: 151/151 (api 31, kazakh 38, api-features 18, tts 48, tts-engines 16).
+- new-engine ASR: 3/3 — cartesia ru ⇄ "Привет, меня зовут Айдос. Я хочу пить воду." (8/8 words),
+  gtranslate ru ⇄ "Привет, друг, как дела?" (4/4), deepgram en ⇄ "Hello world, this is a test." (5/6).
+- old ASR suite (10 checks): HEAVILY 429-degraded this session — 4 runs: 2/10, 7/10, 4/10, 3/10.
+  Best run 7/10 (all ru semantic via Chinese translation, uz, sanity ✓; 3 kk phonetic ✗ — ASR
+  returned empty or hallucinated Chinese under rate-limit). «Сәлем, әже» did pass sim 0.60 in a
+  later run. kk phonetic checks are flaky whenever quota is burnt — run this suite FIRST after
+  a cooldown, alone, before any other z-ai consumer.
+- E2E: personas 23/23, new-features 58/58, tts-engines 17/17 (98/98 total).
+- `tsc --noEmit`: src/ clean (pre-existing errors only in tests/examples/mini-services/skills).
+  `bun run lint`: clean. `/api/health` 200; dev.log error-free.
+- Live: https://aytu-delta.vercel.app/api/health 200, https://aytu.pages.dev 200 (AYTU),
+  live cartesia synthesis returns X-Aytu-Engine: cartesia.
+
+**Files touched:** src/lib/tts-providers.ts (new), src/lib/speech.ts (EngineId +7 values,
+servedEngine from X-Aytu-Engine header, playbackRate for unbaked engines), src/lib/tts-server.ts
+(engineChain + provider calls), /api/tts + /api/voices extensions, profile route enum fix,
+tests/tts-engines.test.ts (16 checks), tests/tts-engines-asr.test.ts (3),
+tests/e2e-tts-engines.sh (17), e2e-personas.sh + e2e-new-features.sh (scroll/isolation fixes),
+next.config.ts + prisma/schema.prisma + src/lib/db.ts + db/custom.db (Vercel serverless SQLite),
+README live URLs + test counts.
