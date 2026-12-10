@@ -27,13 +27,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "validation failed" }, { status: 400 });
   }
   const d = parsed.data;
-  const event = await db.usageEvent.create({
-    data: {
-      type: d.type,
-      symbolId: d.symbolId || null,
-      text: d.text || null,
-      lang: d.lang,
-    },
-  });
-  return NextResponse.json({ ok: true, event }, { status: 201 });
+  try {
+    const event = await db.usageEvent.create({
+      data: {
+        type: d.type,
+        symbolId: d.symbolId || null,
+        text: d.text || null,
+        lang: d.lang,
+      },
+    });
+    return NextResponse.json({ ok: true, event }, { status: 201 });
+  } catch {
+    // FK violation (symbol deleted mid-session) — record without the symbol link
+    // so the child's word count is never lost
+    try {
+      const event = await db.usageEvent.create({
+        data: {
+          type: d.type,
+          symbolId: null,
+          text: d.text || null,
+          lang: d.lang,
+        },
+      });
+      return NextResponse.json({ ok: true, event }, { status: 201 });
+    } catch {
+      return NextResponse.json({ ok: false, error: "db error" }, { status: 500 });
+    }
+  }
 }
