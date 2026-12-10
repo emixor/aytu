@@ -765,3 +765,55 @@ TTS API aytu-voices.b-emir-zh.workers.dev + aytu-tts.onrender.com, landing aytu.
 - Render aytu-tts.onrender.com — auto-deploy @ 1affdf4, health 200.
 - All six deployment surfaces now live: Vercel, Render, CF Pages, CF Worker
   (R2 mirror), Fly.io, GitHub (MIT).
+
+## Session 8 — pitch-deck deploy sweep: verify → Vercel redeploy → Fly pending (2026-12-10)
+
+**User asks:** verify all files + all tests pass; add secrets/env keys to deploys if
+needed; deploy the presentation (eccddb2) to all mirrors not yet updated; push GitHub.
+
+### 1. File integrity after sandbox re-provision (5th)
+- .env restored-intact (5 keys); db/custom.db present; PitchDeck.tsx (1026 lines)
+  + Judges.tsx wiring in tree @ eccddb2 (git clean, in sync with origin).
+- Voices: 9/9 (635MB) present in mini-services/aytu-tts/voices.
+- .venv: auto-repaired by the TTS service itself (health: deps ready, piper true,
+  onnxruntime true, installed 9/9; kk synth 200 WAV 22050Hz).
+- aytu-tts :3031 up; Next dev :3000 started fresh this session.
+
+### 2. Tests (all green)
+- Unit/API: 98+91+26 = 215 pass. Only 3 z-ai ASR cloud checks fail on 429 quota
+  (documented time-based recovery; user previously said skip heavy z-ai tests).
+- E2E browser suites 175/175: judges 32, new-features 58, personas 23 (re-run after
+  cold-start flake), voice-manager 22, engines-v2 22, tts-engines 18.
+- live-verify.py: Vercel kk/ru/uz remote TTS 200; Render 9/9 piper; R2 manifest+asset;
+  API docs 24/8/24 paths; preview mirror local TTS; CF landing; sandbox health.
+
+### 3. Vercel (aytu-delta.vercel.app) — REDEPLOYED @ eccddb2
+- Env audit: AYTU_NODE_ENGINE + AYTU_REMOTE_TTS_URL showed len=0 — FALSE ALARM:
+  they are Sensitive vars (write-only in API responses). Re-PATCHed both via v10
+  anyway (NODE_ENGINE=0, REMOTE_TTS_URL=onrender). CARTESIA/DEEPGRAM/DATABASE
+  present (encrypted blobs).
+- Deploy method (no git link): .vercel/project.json {prj_Mj8sz6dwlOQDavQX1cLVqjBGtgBN,
+  team_cmNoVr8NyBXWRz772cnwVH9V} + `npx vercel@68.9.0 deploy --prod --yes --token …`.
+  Built in 41s. Browser-verified: «Презентация (13 слайдов)» button live, overlay
+  renders slide 1/13 (team cover), next-button nav works (slide 3 ЦИФРЫ: 57.2/44.6/
+  5000↔3000/8992), remote engine kk-issai 200.
+
+### 4. Fly.io (aytu.fly.dev) — pending user claim approval
+- fm2_ team keys still platform-401 (machines.dev-only). Re-ran agent registration:
+  POST /agent/identity (service_auth) → user code 320993 + verification link given
+  to user; long poller (/tmp/fly-poll.sh, 30 min) + fixed-rate continuation armed to
+  auto-deploy Dockerfile.fly with the 24h token the moment approval lands, then
+  verify health + kk TTS + deck button.
+- fly.toml re-validated with tomllib (the "corruption" is bash display mangling).
+
+### 5. Other mirrors (no action needed)
+- Render: auto-deploy current (TTS code unchanged by eccddb2), 9/9 voices healthy.
+- CF Pages landing: 200, judges link → deployed app with the deck.
+- Z.ai preview mirror: 200, deck button browser-verified (serves this sandbox).
+- aytu.space-z.ai: 500 — known platform-side issue, unchanged.
+- GitHub emixor/aytu: HEAD eccddb2 confirmed via API (also voices-v1 release
+  19 assets 666MB intact).
+
+### FINAL STATE (end of session 8)
+- Vercel @ eccddb2 (deck live) · GitHub @ eccddb2 · Render current · CF Pages ok ·
+  R2 mirror ok · Z.ai preview ok · Fly.io pending approval → auto-deploy armed.
