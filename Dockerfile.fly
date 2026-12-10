@@ -42,10 +42,7 @@ RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash \
 WORKDIR /app
 
 # --- layers that change RARELY come first (voice stack: ~666 MB) ---
-# mini-service (bun code + python worker + manifest)
-COPY mini-services/aytu-tts/index.ts ./mini-services/aytu-tts/index.ts
-COPY mini-services/aytu-tts/worker.py ./mini-services/aytu-tts/worker.py
-COPY mini-services/aytu-tts/package.json ./mini-services/aytu-tts/package.json
+# manifest only — the voice download layer depends solely on this file
 COPY mini-services/aytu-tts/voices.json ./mini-services/aytu-tts/voices.json
 
 # python engine deps (piper-tts) — project-local venv
@@ -79,6 +76,12 @@ for v in m['voices']:
             raise SystemExit(f"FAILED to download {f['path']}")
         print('ok', f['path'], flush=True)
 EOF
+
+# --- mini-service code (changes with app code; after the heavy layers) ---
+COPY mini-services/aytu-tts/index.ts ./mini-services/aytu-tts/index.ts
+COPY mini-services/aytu-tts/python-resolver.ts ./mini-services/aytu-tts/python-resolver.ts
+COPY mini-services/aytu-tts/worker.py ./mini-services/aytu-tts/worker.py
+COPY mini-services/aytu-tts/package.json ./mini-services/aytu-tts/package.json
 
 # --- layers that change on EVERY app build come last (fast rebuilds) ---
 # next standalone output (+ static assets & public)
