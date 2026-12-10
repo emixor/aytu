@@ -1,8 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { useAytu } from "@/lib/store";
-import { t } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
+import { PitchDeck } from "./PitchDeck";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
   Heart,
   Languages,
   Mic,
+  Play,
   QrCode,
   Rocket,
   Scale,
@@ -51,6 +53,23 @@ const LINKS = {
 export function Judges() {
   const lang = useAytu((s) => s.lang);
   const setTab = useAytu((s) => s.setTab);
+  const [deckOpen, setDeckOpen] = useState(() => {
+    // deep link: ?tab=judges&deck=1 opens the presentation directly
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("deck") === "1";
+  });
+
+  const closeDeck = () => setDeckOpen(false);
+  const goDemo = () => {
+    setDeckOpen(false);
+    // keep the URL in sync (the deck unmounts before its own effect can clean up):
+    // drop the deck flag and point the tab deep-link at the live demo
+    const url = new URL(window.location.href);
+    url.searchParams.delete("deck");
+    url.searchParams.set("tab", "communicator");
+    window.history.replaceState(null, "", url);
+    setTab("communicator");
+  };
 
   const demoSteps = [
     {
@@ -239,6 +258,14 @@ export function Judges() {
           )}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
+          <Button size="sm" className="gap-1.5 bg-slate-900 font-bold text-white hover:bg-slate-800" onClick={() => setDeckOpen(true)}>
+            <Play className="size-4 fill-current" /> {P(lang, "Презентация (13 слайд)", "Презентация (13 слайдов)", "Taqdimot (13 slayd)")}
+          </Button>
+          <Button asChild size="sm" variant="outline" className="gap-1.5 font-bold">
+            <a href="/?tab=judges&deck=1" target="_blank" rel="noopener">
+              {P(lang, "Толық экранға сілтеме", "Ссылка на полный экран", "To'liq ekran havolasi")} <ArrowRight className="size-4" />
+            </a>
+          </Button>
           <Button asChild size="sm" className="gap-1.5 font-bold">
             <a href="/api/docs" target="_blank" rel="noopener">
               <BookOpenCheck className="size-4" /> API Docs
@@ -449,6 +476,9 @@ export function Judges() {
           ))}
         </CardContent>
       </Card>
+
+      {/* pitch deck overlay (13 slides, ?tab=judges&deck=1); key resets to slide 1 on each open */}
+      <PitchDeck key={deckOpen ? "deck-open" : "deck-closed"} open={deckOpen} onClose={closeDeck} onDemo={goDemo} />
     </div>
   );
 }
