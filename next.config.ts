@@ -16,11 +16,12 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   reactStrictMode: false,
-  // Keep Turbopack's in-memory caches bounded in constrained environments
-  // (4GB sandbox) — trims caches instead of growing until OOM.
-  experimental: {
-    turbopackMemoryLimit: 1536,
-  },
+  // NOTE (session 12): the experimental turbopackMemoryLimit was REMOVED —
+  // it aborted the dev worker mid-compile (requests reset at ~29s) whenever
+  // a cold compile crossed 1536MB, which prevented the persistent cache from
+  // ever flushing (the next request then restarted the whole compile → OOM
+  // loop). A single cold compile peaks ~2.3GB and fits the 4GB sandbox;
+  // once flushed to .next/dev/cache, subsequent boots are warm (82ms /).
 };
 
 export default nextConfig;

@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -383,6 +384,9 @@ export function TtsLab() {
 
       {/* voice manager — install / monitor / recover voice models */}
       <VoiceManager lang={lang} onRefreshNeeded={refreshSignal} />
+
+      {/* download settings — throttle auto-downloads (bandwidth guard) */}
+      <DownloadSettingsCard lang={lang} />
 
       {/* voice comparison cards */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -1160,6 +1164,156 @@ function VoiceCard({
               {t(lang, "ttsLatency")}: <span className="text-foreground">{latency} ms</span>
             </span>
           )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Download settings — throttle every automatic download (voice models,
+// portable python) so background self-healing can never saturate the uplink
+// and take the site down. Default profile: 1 lane @ ~2 MB/s — "subtle", no
+// multithreading unless configured. Changeable here at runtime; the chosen
+// values persist (mini-services/aytu-tts/.dl-settings.json) across restarts
+// and apply to in-flight downloads immediately.
+// ---------------------------------------------------------------------------
+
+interface DlSettingsState {
+  maxConcurrent: number;
+  rateLimitKBps: number;
+  autoDownload: boolean;
+}
+
+function DownloadSettingsCard({ lang }: { lang: Lang }) {
+  const { toast } = useToast();
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [s, setS] = useState<DlSettingsState>({ maxConcurrent: 1, rateLimitKBps: 2048, autoDownload: true });
+
+  useEffect(() => {
+    const t0 = setTimeout(() => {
+      fetch("/api/voices/downloads/config")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.settings) setS(d.settings);
+          setLoaded(true);
+        })
+        .catch(() => setLoaded(true));
+    }, 300);
+    return () => clearTimeout(t0);
+  }, []);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/voices/downloads/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxConcurrent: s.maxConcurrent, rateLimitKBps: s.rateLimitKBps, autoDownload: s.autoDownload }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (d?.settings) setS(d.settings);
+      setSaved(true);
+      toast({ title: t(lang, "dsSaved") });
+    } catch {
+      /* service down — keep the local state */
+    }
+    setBusy(false);
+  }
+
+  async function reset() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/voices/downloads/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reset: true }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (d?.settings) setS(d.settings);
+      setSaved(false);
+      toast({ title: t(lang, "dsResetDone") });
+    } catch {
+      /* service down */
+    }
+    setBusy(false);
+  }
+
+  const mbps = (s.rateLimitKBps / 1024).toFixed(1);
+
+  return (
+    <Card className="mb-4">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          <Gauge className="size-4 text-primary" /> {t(lang, "dsTitle")}
+        </CardTitle>
+        <p className="text-xs font-semibold text-muted-foreground">{t(lang, "dsHint")}</p>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <Label className="text-xs font-bold" htmlFor="ds-auto">{t(lang, "dsAuto")}</Label>
+            <p className="text-[11px] font-semibold text-muted-foreground">{t(lang, "dsAutoHint")}</p>
+          </div>
+          <Switch
+            id="ds-auto"
+            checked={s.autoDownload}
+            onCheckedChange={(v) => {
+              setS((p) => ({ ...p, autoDownload: v }));
+              setSaved(false);
+            }}
+          />
+        </div>
+        <div>
+          <Label className="text-xs font-bold">{t(lang, "dsLanes")}: <span className="text-primary">{s.maxConcurrent}</span></Label>
+          <p className="text-[11px] font-semibold text-muted-foreground">{t(lang, "dsLanesHint")}</p>
+          <div className="mt-1.5 flex gap-1.5" role="group" aria-label={t(lang, "dsLanes")}>
+            {[1, 2, 3, 4].map((n) => (
+              <Button
+                key={n}
+                size="sm"
+                variant={s.maxConcurrent === n ? "default" : "outline"}
+                className="h-8 w-10 text-xs font-bold"
+                aria-pressed={s.maxConcurrent === n}
+                onClick={() => {
+                  setS((p) => ({ ...p, maxConcurrent: n }));
+                  setSaved(false);
+                }}
+              >
+                {n}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <Label className="text-xs font-bold" htmlFor="ds-speed">
+            {t(lang, "dsSpeed")}: <span className="text-primary">{mbps} {t(lang, "dsMBSec")}</span>
+          </Label>
+          <p className="text-[11px] font-semibold text-muted-foreground">{t(lang, "dsSpeedHint")}</p>
+          <Slider
+            id="ds-speed"
+            className="mt-2"
+            min={256}
+            max={16384}
+            step={256}
+            value={[s.rateLimitKBps]}
+            onValueChange={([v]) => {
+              setS((p) => ({ ...p, rateLimitKBps: v }));
+              setSaved(false);
+            }}
+            aria-label={t(lang, "dsSpeed")}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" className="gap-1.5 text-xs font-bold" disabled={busy || !loaded || saved} onClick={save}>
+            <HardDriveDownload className="size-3.5" /> {saved ? t(lang, "dsSaved") : t(lang, "dsSave")}
+          </Button>
+          <Button size="sm" variant="outline" className="gap-1.5 text-xs font-bold" disabled={busy || !loaded} onClick={reset}>
+            <RefreshCw className="size-3.5" /> {t(lang, "dsReset")}
+          </Button>
+          {!loaded && <span className="text-xs font-semibold text-muted-foreground">…</span>}
         </div>
       </CardContent>
     </Card>

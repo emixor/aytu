@@ -27,10 +27,14 @@
  *   GET  /api/downloads       -> { active, queue, history }
  *   POST /api/downloads/cancel   {id}
  *   POST /api/downloads/retry    {id}
+ *   GET/POST /api/downloads/settings -> { settings }  (throttle config:
+ *        concurrency default 1 lane, ~2 MB/s rate cap, auto-download toggle;
+ *        env-overridable via AYTU_DL_*, persisted to .dl-settings.json)
  */
 
 import { spawn, type Subprocess } from "bun";
 import { resolvePythonDeps } from "./python-resolver";
+import { dlSettings, updateSettings, resetSettings, pace } from "./dl-settings";
 import {
   mkdirSync,
   existsSync,
@@ -369,7 +373,10 @@ interface DownloadRecord {
 }
 
 const dlQueue: DownloadRecord[] = [];
-let dlActive: DownloadRecord | null = null;
+/** concurrent download slots — dlSettings.maxConcurrent (default 1: strictly
+ *  sequential, "no multithreading unless configured"). slot[0] is reported as
+ *  `active` for /api/health + /api/downloads back-compat. */
+const dlSlots: DownloadRecord[] = [];
 const dlHistory: DownloadRecord[] = [];
 const MAX_ROUNDS = 3;
 let dlSeq = 0;
@@ -479,27 +486,30 @@ function enqueueCustom(
 }
 
 function pump(): void {
-  if (dlActive || dlQueue.length === 0) return;
-  dlActive = dlQueue.shift()!;
-  dlActive.status = "downloading";
-  dlActive.startedAt = Date.now();
-  console.log(`[aytu-tts] download start: ${dlActive.voiceId} (${dlActive.id})`);
-  runDownload(dlActive)
-    .catch((e) => {
-      dlActive!.status = "error";
-      dlActive!.error = String(e?.message ?? e);
-    })
-    .finally(() => {
-      const rec = dlActive!;
-      rec.finishedAt = Date.now();
-      recompute(rec);
-      dlHistory.unshift(rec);
-      if (dlHistory.length > 30) dlHistory.pop();
-      if (rec.status === "done") console.log(`[aytu-tts] download done: ${rec.voiceId} (${((Date.now() - (rec.startedAt ?? Date.now())) / 1000).toFixed(1)}s)`);
-      else console.log(`[aytu-tts] download ${rec.status}: ${rec.voiceId} — ${rec.error ?? ""}`);
-      dlActive = null;
-      pump();
-    });
+  const lanes = Math.max(1, Math.min(4, dlSettings.maxConcurrent));
+  while (dlSlots.length < lanes && dlQueue.length > 0) {
+    const rec = dlQueue.shift()!;
+    dlSlots.push(rec);
+    rec.status = "downloading";
+    rec.startedAt = rec.startedAt ?? Date.now();
+    console.log(`[aytu-tts] download start: ${rec.voiceId} (${rec.id}, lane ${dlSlots.length}/${lanes})`);
+    runDownload(rec)
+      .catch((e) => {
+        rec.status = "error";
+        rec.error = String(e?.message ?? e);
+      })
+      .finally(() => {
+        rec.finishedAt = Date.now();
+        recompute(rec);
+        dlHistory.unshift(rec);
+        if (dlHistory.length > 30) dlHistory.pop();
+        if (rec.status === "done") console.log(`[aytu-tts] download done: ${rec.voiceId} (${((Date.now() - (rec.startedAt ?? Date.now())) / 1000).toFixed(1)}s)`);
+        else console.log(`[aytu-tts] download ${rec.status}: ${rec.voiceId} — ${rec.error ?? ""}`);
+        const i = dlSlots.indexOf(rec);
+        if (i >= 0) dlSlots.splice(i, 1);
+        pump();
+      });
+  }
 }
 
 /** vocab.json {"char": id} -> tokens.txt lines (id asc) — mirrors the manifest builder. */
@@ -524,6 +534,7 @@ async function fetchSourceTo(
   const hash = createHash("sha256");
   const ws = createWriteStream(tmpPath);
   let received = 0;
+  const streamStart = Date.now(); // throttle pacing window (dl-settings)
   let lastTick = Date.now();
   let lastBytes = 0;
   const reader = (res.body as ReadableStream<Uint8Array>).getReader();
@@ -538,6 +549,7 @@ async function fetchSourceTo(
       received += buf.length;
       file.received = received;
       onChunk(received);
+      await pace(received, streamStart); // keep the stream subtle (rate cap)
       // speed EMA (1s window)
       const now = Date.now();
       if (now - lastTick > 700) {
@@ -698,14 +710,14 @@ async function runDownload(rec: DownloadRecord): Promise<void> {
 
 function findDl(id: string): DownloadRecord | undefined {
   return (
-    (dlActive?.id === id ? dlActive : undefined) ??
+    dlSlots.find((d) => d.id === id) ??
     dlQueue.find((d) => d.id === id) ??
     dlHistory.find((d) => d.id === id)
   );
 }
 function voiceDownloading(id: string): DownloadRecord | undefined {
   return (
-    (dlActive?.voiceId === id && dlActive.status !== "error" && dlActive.status !== "canceled" ? dlActive : undefined) ??
+    dlSlots.find((d) => d.voiceId === id && d.status !== "error" && d.status !== "canceled") ??
     dlQueue.find((d) => d.voiceId === id)
   );
 }
@@ -975,7 +987,7 @@ const server = Bun.serve({
           mirrorVoices: mirrorCount(),
           mirrorDir: MIRROR_VOICES_DIR,
           customVoices: customVoices.size,
-          activeDownload: dlActive ? publicDl(dlActive) : null,
+          activeDownload: dlSlots[0] ? publicDl(dlSlots[0]) : null,
           queuedDownloads: dlQueue.length,
           ...pong,
           cacheCount: countCache(),
@@ -1115,10 +1127,26 @@ const server = Bun.serve({
       if (route === "GET /api/downloads") {
         return jsonReply({
           ok: true,
-          active: dlActive ? publicDl(dlActive) : null,
+          active: dlSlots[0] ? publicDl(dlSlots[0]) : null,
+          activeAll: dlSlots.map(publicDl),
           queue: dlQueue.map(publicDl),
           history: dlHistory.slice(0, 20).map(publicDl),
         });
+      }
+
+      if (route === "GET /api/downloads/settings") {
+        return jsonReply({ ok: true, settings: { ...dlSettings } });
+      }
+
+      if (route === "POST /api/downloads/settings") {
+        const body = await req.json().catch(() => ({}));
+        if (body?.reset) return jsonReply({ ok: true, settings: resetSettings(), reset: true });
+        const next = updateSettings({
+          ...(Number.isFinite(Number(body?.maxConcurrent)) ? { maxConcurrent: Number(body.maxConcurrent) } : {}),
+          ...(Number.isFinite(Number(body?.rateLimitKBps)) ? { rateLimitKBps: Number(body.rateLimitKBps) } : {}),
+          ...(typeof body?.autoDownload === "boolean" ? { autoDownload: body.autoDownload } : {}),
+        });
+        return jsonReply({ ok: true, settings: next });
       }
 
       if (route === "POST /api/downloads/cancel") {
@@ -1126,7 +1154,7 @@ const server = Bun.serve({
         const rec = findDl(String(body?.id ?? ""));
         if (!rec) return jsonReply({ ok: false, error: "download not found" }, 404);
         if (rec.status === "done") return jsonReply({ ok: false, error: "already done" }, 409);
-        if (rec === dlActive) {
+        if (dlSlots.includes(rec)) {
           rec.cancelRequested = true;
           return jsonReply({ ok: true, canceling: rec.id });
         }
@@ -1175,9 +1203,22 @@ const server = Bun.serve({
         if (!voice && VOICE_LANG_ALIASES[body?.lang]) voice = VOICE_LANG_ALIASES[body.lang];
         if (!voice) voice = "kk-issai";
 
-        // ---- auto-install: manifest voice missing -> background download + 202
+        // ---- auto-install: manifest voice missing -> background download + 202.
+        // Download settings gate: autoDownload=false never spends bandwidth —
+        // the caller's engine chain voices the phrase via node/remote/cloud
+        // engines until the model is installed manually.
         const mv = manifestById.get(voice);
         if (mv && voiceInstallState(voice).status !== "installed") {
+          if (!dlSettings.autoDownload) {
+            return jsonReply(
+              {
+                ok: false,
+                voice,
+                error: `voice "${voice}" is not installed — auto-download is off (download settings)`,
+              },
+              503
+            );
+          }
           const dl = voiceDownloading(voice) ?? enqueueManifestVoice(mv, true);
           return jsonReply(
             {

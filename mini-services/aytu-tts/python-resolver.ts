@@ -24,8 +24,9 @@
  * .venv-fallback so the next wipe has a fast local restore path.
  */
 
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, createWriteStream } from "node:fs";
 import { dirname, join } from "node:path";
+import { pace } from "./dl-settings";
 
 export interface PythonResolution {
   bin: string;
@@ -172,12 +173,28 @@ function installDeps(targetBin: string, venvDir: string, breakSystem = false): b
 async function downloadPortablePython(): Promise<string | null> {
   mkdirSync(RUNTIME_DIR, { recursive: true });
   for (const url of PORTABLE_URLS) {
-    console.log(`[python-resolver] downloading portable python: ${url}`);
+    console.log(`[python-resolver] downloading portable python (throttled): ${url}`);
     try {
       const res = await fetch(url, { redirect: "follow" });
       if (!res.ok || !res.body) continue;
       const tgz = join(RUNTIME_DIR, "python-portable.tar.gz");
-      await Bun.write(tgz, res.body);
+      // throttled write — same subtle profile as voice-model downloads
+      const ws = createWriteStream(tgz);
+      const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+      let got = 0;
+      const startedAt = Date.now();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        if (!ws.write(buf)) await new Promise<void>((r) => ws.once("drain", () => r()));
+        got += buf.length;
+        await pace(got, startedAt);
+      }
+      await new Promise<void>((r, j) => {
+        ws.end(() => r());
+        ws.once("error", j);
+      });
       // install_only tarball extracts to ./python/
       const ex = sh(`rm -rf ${JSON.stringify(PORTABLE_DIR)}; tar -xzf ${JSON.stringify(tgz)} -C ${JSON.stringify(RUNTIME_DIR)} && mv -f ${JSON.stringify(join(RUNTIME_DIR, "python"))} ${JSON.stringify(PORTABLE_DIR)} 2>/dev/null; ls ${JSON.stringify(PORTABLE_DIR)}/bin/python* 2>/dev/null | head -3`, 120_000);
       const bin = join(PORTABLE_DIR, "bin/python3");
