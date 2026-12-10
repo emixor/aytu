@@ -899,8 +899,29 @@ emergency QR card for clothing; killer features; verify + deploy (Fly agent appr
   all verified. VLM screenshot reviews: layout clean, call button contrast fixed
   (white pill label).
 
-### 7. Deploy (this session)
-- GitHub: session-9 commit (a11y + portfolio + resolver + fonts).
-- Vercel: manual CLI redeploy (no git link; .vercel/project.json method).
-- Fly.io: agent token refresh + fly deploy --remote-only --ha=false (Dockerfile.fly
-  unchanged — python baked in image; resolver is sandbox-side extra safety).
+### 7. Deploy (final state)
+- GitHub emixor/aytu @ 01f97b3 — pushed (a11y suite + portfolio/emergency QR +
+  python resolver + self-hosted fonts + Dockerfile layer reorder + FK-resilient
+  usage POST + session-9 test suite 12/12).
+- Fly.io aytu.fly.dev — TWO deploys this session (token from
+  /home/z/.fly-agent-creds.json still valid, expires 2026-12-11 05:03):
+  1) full rebuild incl. 666MB voice layer (layer order changed: voices.json first,
+     code copies last → future code deploys cache-hit the voice stack),
+  2) fast follow-up with the usage-FK fix (~2 min, 13 CACHED).
+  Verified live: health db:true ttsService:true 104 symbols; Profile schema sync
+  added 18 columns to the volume db (idempotent ALTER TABLE in fly-start.sh via
+  python3 sqlite3); a11y round-trip; portfolio + topWords; emergency view by code
+  3MNBZY; TTS kk 200 21KB; invalid-symbolId usage POST 201 (FK fallback);
+  browser golden path 0 errors.
+- Render aytu-tts.onrender.com — healthy 9/9 voices (selfhost unchanged by this
+  session; auto-deploys watch the repo).
+- CF Pages aytu.pages.dev — 200. R2 worker root — 200.
+- Z.ai preview mirror (this sandbox) — all features browser-verified.
+- Vercel aytu-delta.vercel.app — NOT redeployed: sandbox re-provision deleted
+  ~/APIKeys.txt (CLI token) and the Vercel MCP connection lacks the
+  bemirzh-6233s-projects team scope (needs re-auth approval). Remedy:
+  1) re-add the token: `.vercel/project.json` {prj_Mj8sz6dwlOQDavQX1cLVqjBGtgBN,
+     team_cmNoVr8NyBXWRz772cnwVH9V} + `npx vercel@68.9.0 deploy --prod --yes --token <TOKEN>`,
+  or 2) approve the MCP team-scope link from the authorize_team_access flow.
+  Vercel currently serves the previous build (health 200, no session-9 features).
+- aytu.space-z.ai — 500, known platform-side issue, unchanged.
