@@ -7,14 +7,20 @@
  * communicate, medical alerts and who to call. Big call buttons, high
  * contrast, works on any mirror deployment. Only parent-filled (opt-in)
  * fields are shown — missing fields never break the view.
+ *
+ * PRINTING: the sheet prints ONLY the child's information (identity + age,
+ * "about me", medical & parental data, contacts, home address) — never the
+ * whole app page. Works via the Print button AND native Ctrl+P / browser
+ * menu print (beforeprint auto-scopes while the sheet is open).
  */
 
 import { useEffect, useState } from "react";
 import { useAytu } from "@/lib/store";
 import { t } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
-import { AlertTriangle, Phone, Pill, Home, Stethoscope, X, MapPin, HeartPulse } from "lucide-react";
+import { AlertTriangle, Phone, Pill, Home, Stethoscope, X, MapPin, HeartPulse, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { preparePrint, cleanupPrint, printPage } from "@/lib/print";
 
 interface EmergencyData {
   childName: string;
@@ -33,6 +39,32 @@ interface EmergencyData {
   parentName: string | null;
   parentPhone: string | null;
   insuranceNumber: string | null;
+}
+
+/** "12.04.2018" | "2018-04-12" → age in whole years (null when unparsable) */
+function ageFromBirth(birth: string | null | undefined): number | null {
+  if (!birth) return null;
+  const m = birth.match(/(\d{1,4})[.\-/](\d{1,2})[.\-/](\d{1,4})/);
+  if (!m) return null;
+  let y: number, mo: number, d: number;
+  if (m[1].length === 4) {
+    y = +m[1];
+    mo = +m[2];
+    d = +m[3];
+  } else {
+    d = +m[1];
+    mo = +m[2];
+    y = +m[3];
+  }
+  if (!y || !mo || !d || y < 1900) return null;
+  const now = new Date();
+  const b = new Date(y, mo - 1, d);
+  if (isNaN(b.getTime())) return null;
+  let age = now.getFullYear() - b.getFullYear();
+  const beforeBirthday =
+    now.getMonth() < b.getMonth() || (now.getMonth() === b.getMonth() && now.getDate() < b.getDate());
+  if (beforeBirthday) age--;
+  return age >= 0 && age < 130 ? age : null;
 }
 
 function CallRow({ name, phone, accent }: { name: string; phone: string; accent?: boolean }) {
@@ -59,7 +91,7 @@ function CallRow({ name, phone, accent }: { name: string; phone: string; accent?
           {phone}
         </span>
       </span>
-      <span className="ml-auto shrink-0 rounded-lg bg-white px-2 py-1 text-[11px] font-black uppercase tracking-wide text-red-700">
+      <span className="no-print ml-auto shrink-0 rounded-lg bg-white px-2 py-1 text-[11px] font-black uppercase tracking-wide text-red-700">
         {t("kk", "emergencyCall")}
       </span>
     </a>
@@ -100,6 +132,21 @@ export function EmergencySheet() {
       });
   }, [loadedAt]);
 
+  // Native print (Ctrl+P / browser menu) while the sheet is open must print
+  // ONLY the child's info — prepare the full qrview print state (scope class,
+  // @page A4 portrait, clone) before the preview renders, drop it after.
+  useEffect(() => {
+    if (!code) return;
+    const before = () => preparePrint("aytu-printing-qrview", "portrait", "10mm");
+    const after = () => cleanupPrint();
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
+  }, [code]);
+
   if (!code) return null;
 
   const close = () => {
@@ -109,21 +156,24 @@ export function EmergencySheet() {
     window.history.replaceState({}, "", url);
   };
 
+  const age = ageFromBirth(data?.birthDate);
+  const ageSuffix = lang === "kk" ? "жас" : lang === "ru" ? "лет" : "yosh";
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t(lang, "emergencyTitle")}
-      className="fixed inset-0 z-[70] overflow-y-auto bg-white"
+      className="aytu-qr-print fixed inset-0 z-[70] overflow-y-auto bg-white"
     >
       {/* header */}
-      <div className="sticky top-0 z-10 flex items-center gap-3 border-b-4 border-red-600 bg-red-600 px-4 py-3 text-white shadow-lg">
+      <div className="aytu-qr-sticky sticky top-0 z-10 flex items-center gap-3 border-b-4 border-red-600 bg-red-600 px-4 py-3 text-white shadow-lg">
         <AlertTriangle className="size-7 shrink-0" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="text-lg font-black leading-tight">{t(lang, "emergencyTitle")}</p>
           <p className="text-xs font-bold text-white/85">AYTU+ · {t(lang, "emergencyScanHelp")}</p>
         </div>
-        <div className="flex items-center gap-1.5" role="group" aria-label="language">
+        <div className="no-print flex items-center gap-1.5" role="group" aria-label="language">
           {(["kk", "ru", "uz"] as const).map((l) => (
             <button
               key={l}
@@ -136,6 +186,14 @@ export function EmergencySheet() {
               {l.toUpperCase()}
             </button>
           ))}
+          <button
+            onClick={() => printPage("portrait", "aytu-printing-qrview", "10mm")}
+            className="aytu-focus rounded-lg bg-white/15 p-1.5 hover:bg-white/25"
+            aria-label={t(lang, "qrViewPrint")}
+            title={t(lang, "qrViewPrint")}
+          >
+            <Printer className="size-4" />
+          </button>
           <button
             onClick={close}
             className="aytu-focus rounded-lg bg-white/15 p-1.5 hover:bg-white/25"
@@ -171,9 +229,21 @@ export function EmergencySheet() {
               <div className="min-w-0">
                 <h1 className="text-2xl font-black leading-tight">{data.childName}</h1>
                 <p className="text-sm font-bold text-muted-foreground">AYTU+ · AAC</p>
-                {data.birthDate && (
+                {(data.birthDate || age !== null) && (
                   <p className="mt-1 text-sm font-bold text-muted-foreground">
-                    {t(lang, "birthDate")}: {data.birthDate}
+                    {data.birthDate && (
+                      <>
+                        {t(lang, "birthDate")}: {data.birthDate}
+                      </>
+                    )}
+                    {age !== null && (
+                      <>
+                        {data.birthDate && " · "}
+                        <span className="font-black text-red-700">
+                          {age} {ageSuffix}
+                        </span>
+                      </>
+                    )}
                   </p>
                 )}
               </div>
@@ -276,14 +346,28 @@ export function EmergencySheet() {
                 </p>
               )}
 
-            <Button
-              variant="outline"
-              onClick={close}
-              className="mx-auto min-h-[48px] w-48 font-black"
-            >
-              <Home className="size-4" aria-hidden /> AYTU+
-            </Button>
+            <div className="no-print flex flex-wrap items-center justify-center gap-2">
+              <Button
+                variant="outline"
+                onClick={() => printPage("portrait", "aytu-printing-qrview", "10mm")}
+                className="min-h-[48px] gap-1.5 font-black"
+              >
+                <Printer className="size-4" aria-hidden /> {t(lang, "qrViewPrint")}
+              </Button>
+              <Button onClick={close} variant="outline" className="min-h-[48px] w-48 font-black">
+                <Home className="size-4" aria-hidden /> AYTU+
+              </Button>
+            </div>
           </div>
+        )}
+
+        {/* print-only footer: source + date (paper reference) */}
+        {state === "ok" && (
+          <p className="hidden border-t border-gray-300 pt-2 text-[10px] font-semibold text-gray-500 print:block">
+            AYTU+ ·{" "}
+            {new Date().toLocaleDateString(lang === "kk" ? "kk-KZ" : lang === "ru" ? "ru-RU" : "uz-UZ")} ·{" "}
+            {t(lang, "emergencyCardTitle")} · {code}
+          </p>
         )}
       </div>
     </div>

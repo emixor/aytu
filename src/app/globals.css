@@ -215,6 +215,73 @@
 }
 
 /* ---------------------------------------------------------------------------
+   UNIFIED clone-based print scopes (src/lib/print.ts → preparePrint)
+   #aytu-print-clone holds a detached copy of the feature's print target.
+   While a scope class is on <body> the whole app root is hidden and ONLY the
+   clone prints — exactly the child's information, no app chrome, no blank
+   trailing pages. Fallback (no clone / exotic renderer): the classic
+   visibility rules below still apply to the in-place target.
+--------------------------------------------------------------------------- */
+#aytu-print-clone {
+  display: none;
+}
+
+@media print {
+  /* hide the entire app for every print scope */
+  body.aytu-printing-ar .aytu-app-root,
+  body.aytu-printing-portfolio .aytu-app-root,
+  body.aytu-printing-emergency .aytu-app-root,
+  body.aytu-printing-qrview .aytu-app-root {
+    display: none !important;
+  }
+
+  /* show the clone (only when a scope is active) */
+  body[class*="aytu-printing-"] #aytu-print-clone {
+    display: block;
+  }
+  #aytu-print-clone,
+  #aytu-print-clone * {
+    visibility: visible !important;
+  }
+  #aytu-print-clone .no-print {
+    display: none !important;
+  }
+
+  /* clones flow naturally (no absolute positioning, clean pagination) */
+  #aytu-print-clone .aytu-portfolio-print,
+  #aytu-print-clone .aytu-emergency-print,
+  #aytu-print-clone .aytu-qr-print,
+  #aytu-print-clone .print-area {
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  #aytu-print-clone .print-area {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0;
+    width: 100%;
+  }
+  #aytu-print-clone .aytu-emergency-print {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4mm;
+    padding: 8mm;
+    align-content: start;
+  }
+  #aytu-print-clone .aytu-qr-print {
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* the QR sheet header is sticky on screen — flatten on paper */
+  #aytu-print-clone .aytu-qr-sticky {
+    position: static !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
    AR card print styles — A6 landscape cards, 2x4 per A4 sheet
 --------------------------------------------------------------------------- */
 @media print {
@@ -368,6 +435,43 @@
   .portfolio-section {
     page-break-inside: avoid;
     break-inside: avoid;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Emergency QR view print (?emergency=CODE public sheet) —
+   body.aytu-printing-qrview; only .aytu-qr-print visible.
+   Triggered by the Print button OR native Ctrl+P while the sheet is open.
+   Prints exactly the child's information: identity + age, how they
+   communicate, medical alerts, contacts, home address.
+--------------------------------------------------------------------------- */
+@media print {
+  body.aytu-printing-qrview * {
+    visibility: hidden;
+  }
+  body.aytu-printing-qrview .aytu-qr-print,
+  body.aytu-printing-qrview .aytu-qr-print * {
+    visibility: visible;
+  }
+  body.aytu-printing-qrview .aytu-qr-print {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    display: block !important;
+    overflow: visible !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* the sheet is a fixed overlay on screen — flatten it for paper */
+  body.aytu-printing-qrview .aytu-qr-print .aytu-qr-sticky {
+    position: static !important;
+  }
+  body.aytu-printing-qrview .no-print {
+    display: none !important;
+  }
+  body.aytu-printing-qrview {
+    background: #fff !important;
   }
 }
 

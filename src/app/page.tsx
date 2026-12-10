@@ -11,7 +11,7 @@ import { CalmCorner } from "@/components/aytu/communicator/CalmCorner";
 import { Celebration } from "@/components/aytu/Celebration";
 import { CardPlayer } from "@/components/aytu/CardPlayer";
 import { EmergencySheet } from "@/components/aytu/parent/EmergencySheet";
-import { applyPrintScope, type PrintScope } from "@/lib/print";
+import { cleanupPrint, preparePrint, printScopeFromHash } from "@/lib/print";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
@@ -67,19 +67,27 @@ export default function Home() {
   }, [load]);
 
   // ---- print scope: survive renderer re-navigation via URL hash ----
+  // preparePrint also clones the print target so PDF renderers that
+  // re-navigate still print ONLY the feature's content. Re-runs when the
+  // active tab loads: on a fresh load with #print-… in the URL the target
+  // (e.g. .aytu-portfolio-print inside the parent tab) mounts AFTER this
+  // effect first runs — the re-sync clones it once it exists. The effect
+  // cleanup only removes the listener: re-runs (tab switches) must never
+  // strip a live print state (fresh-load deeplinks would self-cancel).
   useEffect(() => {
-    const fromHash = (): PrintScope | null => {
-      const h = window.location.hash;
-      if (h === "#print-ar") return "aytu-printing-ar";
-      if (h === "#print-portfolio") return "aytu-printing-portfolio";
-      if (h === "#print-emergency") return "aytu-printing-emergency";
-      return null;
+    const sync = () => {
+      const scope = printScopeFromHash();
+      if (scope) {
+        preparePrint(scope);
+      } else if (!(typeof window.matchMedia === "function" && window.matchMedia("print").matches)) {
+        // hash cleared → drop the print state, but never mid-preview
+        cleanupPrint();
+      }
     };
-    const sync = () => applyPrintScope(fromHash());
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
-  }, []);
+  }, [tab, loadedAt]);
 
   // deep-link handling (QR scan / share code / emergency)
   useEffect(() => {
@@ -125,7 +133,7 @@ export default function Home() {
   return (
     <div
       className={cn(
-        "flex min-h-screen flex-col bg-background",
+        "aytu-app-root flex min-h-screen flex-col bg-background",
         a11y.highContrast && "aytu-hc",
         a11y.reducedMotion && "aytu-rm",
         a11y.simpleMode && "aytu-simple",

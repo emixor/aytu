@@ -25,6 +25,32 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { printPage } from "@/lib/print";
 
+/** "12.04.2018" | "2018-04-12" → age in whole years (null when unparsable) */
+function ageFromBirth(birth: string | null | undefined): number | null {
+  if (!birth) return null;
+  const m = birth.match(/(\d{1,4})[.\-/](\d{1,2})[.\-/](\d{1,4})/);
+  if (!m) return null;
+  let y: number, mo: number, d: number;
+  if (m[1].length === 4) {
+    y = +m[1];
+    mo = +m[2];
+    d = +m[3];
+  } else {
+    d = +m[1];
+    mo = +m[2];
+    y = +m[3];
+  }
+  if (!y || !mo || !d || y < 1900) return null;
+  const now = new Date();
+  const b = new Date(y, mo - 1, d);
+  if (isNaN(b.getTime())) return null;
+  let age = now.getFullYear() - b.getFullYear();
+  const beforeBirthday =
+    now.getMonth() < b.getMonth() || (now.getMonth() === b.getMonth() && now.getDate() < b.getDate());
+  if (beforeBirthday) age--;
+  return age >= 0 && age < 130 ? age : null;
+}
+
 type Lang = "kk" | "ru" | "uz";
 
 interface PassportData {
@@ -191,6 +217,7 @@ export function PassportCard({ lang }: { lang: Lang }) {
   }
 
   const note = form.note ?? "";
+  const age = ageFromBirth(form.birthDate);
   const hasMedical = MEDICAL_FIELDS.some((f) => form[f.key]);
   const hasFamily = FAMILY_FIELDS.some((f) => form[f.key]) || form.emergencyContactName || form.emergencyContactPhone;
   const contactPhone = form.emergencyContactPhone || form.parentPhone;
@@ -354,9 +381,19 @@ export function PassportCard({ lang }: { lang: Lang }) {
               <p className="mt-1 text-lg font-bold">
                 {t(lang, "passportTitle")} · AYTU+ AAC
               </p>
-              {med("birthDate") && (
+              {(med("birthDate") || age !== null) && (
                 <p className="text-sm font-bold">
-                  {t(lang, "birthDate")}: {med("birthDate")}
+                  {med("birthDate") && (
+                    <>
+                      {t(lang, "birthDate")}: {med("birthDate")}
+                    </>
+                  )}
+                  {age !== null && (
+                    <>
+                      {med("birthDate") && " · "}
+                      {age} {lang === "kk" ? "жас" : lang === "ru" ? "лет" : "yosh"}
+                    </>
+                  )}
                 </p>
               )}
             </div>
