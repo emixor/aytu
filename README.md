@@ -186,6 +186,9 @@ E2E-персоны: неговорящий ребёнок (kk), русскояз
 ### Ссылки / Live
 
 - **Production (Vercel):** https://aytu-delta.vercel.app — local voice models via the hosted voice API (kk-issai-high incl.)
+- **Mirror (Fly.io):** https://aytu.fly.dev
+- **Mirror (Z.ai):** https://aytu.space-z.ai
+- **Live Beta Mirror (Z.ai):** https://preview-chat-cf1d39df-7e8a-463c-ba09-74728ed170c7.space-z.ai/
 - **Voice API (Render):** https://aytu-tts.onrender.com — all 9 local voice models, python piper + node MMS (free tier, sleeps after 15 min idle; first request wakes it)
 - **Landing (Cloudflare Pages):** https://aytu.pages.dev
 - **Public API docs (Swagger):** https://aytu-delta.vercel.app/api/docs — OpenAPI 3.0, 24 endpoints (+ the same docs on the Voice API: https://aytu-tts.onrender.com/api/docs)
