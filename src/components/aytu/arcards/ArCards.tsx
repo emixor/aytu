@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Printer, QrCode, ScanLine, CheckSquare, Square } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { printPage } from "@/lib/print";
 
 /**
  * AR Cards — the low-tech bridge:
@@ -88,7 +89,7 @@ export function ArCards() {
       toast({ description: t(lang, "arSelect"), variant: "destructive" });
       return;
     }
-    window.print();
+    printPage("landscape", "aytu-printing-ar");
   };
 
   const byCategory = useMemo(() => {

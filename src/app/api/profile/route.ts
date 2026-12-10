@@ -49,6 +49,25 @@ const updateSchema = z.object({
   highContrast: z.boolean().optional(),
   reducedMotion: z.boolean().optional(),
   gridDensity: z.enum(["auto", "3", "4", "5", "6", "8"]).optional(),
+  simpleMode: z.boolean().optional(),
+  screenReader: z.boolean().optional(),
+  altText: z.boolean().optional(),
+  textScale: z.number().min(0.85).max(1.5).optional(),
+  uiZoom: z.number().min(0.9).max(1.25).optional(),
+  colorBlind: z.enum(["none", "protanopia", "deuteranopia", "tritanopia"]).optional(),
+  // portfolio: medical & family info (all optional, parent-controlled)
+  birthDate: z.string().max(30).nullish(),
+  bloodType: z.string().max(10).nullish(),
+  allergies: z.string().max(400).nullish(),
+  medications: z.string().max(400).nullish(),
+  medicalNotes: z.string().max(600).nullish(),
+  doctorName: z.string().max(80).nullish(),
+  doctorPhone: z.string().max(30).nullish(),
+  homeAddress: z.string().max(200).nullish(),
+  schoolName: z.string().max(120).nullish(),
+  parentName: z.string().max(80).nullish(),
+  parentPhone: z.string().max(30).nullish(),
+  insuranceNumber: z.string().max(40).nullish(),
 });
 
 export async function PUT(req: NextRequest) {

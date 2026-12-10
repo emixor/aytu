@@ -30,6 +30,7 @@
  */
 
 import { spawn, type Subprocess } from "bun";
+import { resolvePythonDeps } from "./python-resolver";
 import {
   mkdirSync,
   existsSync,
@@ -143,63 +144,38 @@ loadCustom();
 // Python bootstrap (self-healing after environment resets)
 // ---------------------------------------------------------------------------
 
-let depsState: "checking" | "ready" | "installing" | "error" = "checking";
+let depsState: "checking" | "searching" | "ready" | "installing" | "downloading" | "error" = "checking";
 let depsError = "";
 let pythonBin = "";
 
-const PY_CANDIDATES: string[] = [
-  process.env.AYTU_PYTHON || "",
-  // project-local venv FIRST — lives inside /my-project so environment
-  // re-provisions can never wipe it (the /home/z/.venv shared venv can be)
-  join(__dirname, ".venv/bin/python"),
-  join(__dirname, "pyvenv/bin/python"),
-  "/home/z/.venv/bin/python",
-  "python3",
-].filter(Boolean);
-
-function checkPython(bin: string): boolean {
-  try {
-    const r = Bun.spawnSync({
-      cmd: [bin, "-c", "import piper, onnxruntime, numpy"],
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    return r.exitCode === 0;
-  } catch {
-    return false;
-  }
-}
-
+/**
+ * Self-healing python bootstrap via python-resolver.ts:
+ *  candidate venvs (2+: .venv + .venv-fallback clone) → PATH search →
+ *  filesystem search → venv repair + pip install → portable-python
+ *  auto-download when the machine has no interpreter at all.
+ */
 async function ensureDeps(): Promise<void> {
-  for (const c of PY_CANDIDATES) {
-    if (checkPython(c)) {
-      pythonBin = c;
-      depsState = "ready";
-      console.log(`[aytu-tts] python ready: ${c}`);
-      return;
+  const resolution = await resolvePythonDeps((state, detail) => {
+    depsState = state === "searching" ? "checking" : state;
+    if (state === "downloading") {
+      console.log("[aytu-tts] no python found anywhere — downloading portable CPython");
+    } else if (state === "installing") {
+      console.log(`[aytu-tts] installing piper deps via ${detail}`);
+    } else if (state === "error") {
+      depsError = detail || "resolver failed";
     }
+  });
+  if (resolution) {
+    pythonBin = resolution.bin;
+    depsState = "ready";
+    depsError = "";
+    console.log(`[aytu-tts] python ready (${resolution.source}): ${resolution.bin}`);
+    startWorker();
+  } else {
+    depsState = "error";
+    depsError = depsError || "no usable python runtime (candidates/PATH/fs/download all failed)";
+    console.error(`[aytu-tts] python deps FAILED: ${depsError}`);
   }
-  // No python with deps — repair a venv in the background.
-  // Repair target: ALWAYS the project-local venv (survives re-provisions).
-  const venvDir = join(__dirname, ".venv");
-  depsState = "installing";
-  console.log(`[aytu-tts] python deps missing — installing into ${venvDir} (background)`);
-  const script = `python3 -m venv '${venvDir}' 2>/dev/null; '${venvDir}/bin/pip' install -q --upgrade pip piper-tts onnxruntime numpy 2>&1 | tail -5; echo PIP_EXIT_$?`;
-  const proc = Bun.spawn({ cmd: ["bash", "-lc", script], stdout: "pipe", stderr: "pipe" });
-  const out = await new Response(proc.stdout as ReadableStream).text();
-  await proc.exited;
-  for (const c of [`${venvDir}/bin/python`, ...PY_CANDIDATES]) {
-    if (checkPython(c)) {
-      pythonBin = c;
-      depsState = "ready";
-      console.log(`[aytu-tts] python deps installed -> ${c}`);
-      startWorker();
-      return;
-    }
-  }
-  depsState = "error";
-  depsError = out.slice(-500) || "pip install failed";
-  console.error(`[aytu-tts] python deps install FAILED: ${depsError}`);
 }
 
 // ---------------------------------------------------------------------------

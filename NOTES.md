@@ -817,3 +817,90 @@ needed; deploy the presentation (eccddb2) to all mirrors not yet updated; push G
 ### FINAL STATE (end of session 8)
 - Vercel @ eccddb2 (deck live) · GitHub @ eccddb2 · Render current · CF Pages ok ·
   R2 mirror ok · Z.ai preview ok · Fly.io pending approval → auto-deploy armed.
+
+## Session 9 — accessibility suite, portfolio prints, python resilience, word-counter fix (2026-12-10)
+
+**User asks:** python .venv resilience (fallback clone + dynamic search + auto-download);
+fix word counter (2 clicks = "10 words" celebration); full a11y suite (reduced motion,
+simple UI, alt text, screen reader, text size, zoom, high contrast, colorblind); child
+portfolio print + medical/family info (optional fields, print tolerates missing) +
+emergency QR card for clothing; killer features; verify + deploy (Fly agent approved).
+
+### 1. Word counter FIX (root cause found)
+- Bug: checkMilestone used stats.total = ALL usage events ever (phrases, keyboard,
+  quick phrases, QA runs) → 2 taps could show "10 words" + retroactive celebration.
+- Fix: /api/usage/stats now returns wordsTotal (type="word" only); MilestoneCard uses
+  wordsTotal; checkMilestone initializes localStorage baseline silently on first run
+  (aytu-celebrated = highest passed milestone, NO popup) — celebrations only for
+  milestones crossed AFTER first visit. /api/usage zod enum now accepts replay|sos.
+- Verified: DB wordsTotal 222 vs total 445; 2 taps → no celebration; card shows 222.
+
+### 2. Accessibility suite (full)
+- Schema + Profile + store A11yPrefs: simpleMode, screenReader, altText, textScale
+  (0.85–1.5 → html font-size), uiZoom (0.9–1.25 → html zoom), colorBlind
+  (none/protanopia/deuteranopia/tritanopia via SVG feColorMatrix Viénot matrices in
+  page.tsx + .aytu-cb-* classes).
+- A11ySettings card: 5 switches + text-size buttons + zoom buttons + 4 colorblind
+  modes + grid density; all persisted to profile (follows child between devices).
+- Simple mode: 3-col grid, big tiles, tool row → SOS only, schedule/replay hidden.
+- Screen reader: skip-link + aria-live region announcing selections & speech.
+- Alt text: img alt = "label (category)" when on; aria-hidden when off.
+
+### 3. Portfolio + emergency QR (the killer feature)
+- Schema: 12 optional portfolio fields (birthDate, bloodType, allergies, medications,
+  medicalNotes, doctorName/Phone, homeAddress, schoolName, parentName/Phone,
+  insuranceNumber). Print tolerates missing fields (sections collapse).
+- PassportCard rebuilt: 3 collapsible edit sections + live preview + QR.
+  Print 1: A4 portfolio (identity, how-I-communicate, stats, top words, contacts,
+  medical page 2, QR). Print 2: emergency sheet = 4 wallet cards (85×54mm) +
+  2 iron-on badges (60×60mm) with big QR + trilingual "scan to help".
+- GET /api/passport?code=SHARECODE → public emergency view (parent opt-in data only).
+  EmergencySheet overlay: red header, identity, how-to-communicate, medical alerts,
+  tel: call buttons, kk/ru/uz switcher. Deep link ?emergency=CODE&lang=..
+- QR generation: qrcode npm, points at current origin (localhost → production mirror
+  fallback so printed cards always work). Verified QR decodes to
+  https://aytu-delta.vercel.app/?emergency=49CMLF&lang=kk.
+- Print plumbing: src/lib/print.ts (per-feature @page orientation + body scope class
+  mirrored to URL hash #print-portfolio|#print-emergency|#print-ar — survives any
+  renderer re-navigation; page.tsx re-applies scope from hash on load + hashchange).
+  AR-card print CSS re-scoped to body.aytu-printing-ar (was global body*).
+- PDF-verified: portfolio 3 pages (text extracted OK), emergency cards 3 pages,
+  AR flow applies/cleans class.
+
+### 4. Python resilience (Task 0)
+- NEW mini-services/aytu-tts/python-resolver.ts: candidate venvs (.venv,
+  .venv-fallback, pyvenv, ~/.venv, ~/aytu-venv, /usr/local/aytu-venv, AYTU_PYTHON)
+  → PATH search (py3.13/3.12/3.11/3.10/3/python) → bounded filesystem sweep
+  (find over /usr/bin /usr/local/bin /opt /usr/lib ~ /tmp, depth 4) → venv repair
+  (ensurepip bootstrap + pip install piper-tts onnxruntime numpy; --break-system-
+  packages fallback) → portable CPython auto-download (python-build-standalone
+  cpython 3.12 x86_64 install_only, 2 mirror tags) when NO python exists at all.
+- After success: background one-shot clone .venv → .venv-fallback (211MB done) so
+  the next sandbox wipe restores from a local copy instead of pip.
+- index.ts ensureDeps replaced by resolver; health reports searching/installing/
+  downloading/ready/error states. Boot verified: candidate .venv ready in <1s,
+  synth kk-issai 200 31KB WAV.
+
+### 5. Font self-hosting (sandbox network fix)
+- Turbopack next/font/google Nunito resolution broke on clean rebuild (internal font
+  query "exactly one entry"). Fixed OFFLINE-FIRST: downloaded Nunito variable woff2
+  (cyrillic/cyrillic-ext/latin/latin-ext, 124KB total) → public/fonts/ +
+  src/app/fonts.css @font-face (weight 400 900, unicode-range); layout.tsx drops
+  next/font/google; globals.css :root --font-nunito: "Nunito".
+- LESSON: stale SERVICE WORKER (aytu-sw-v1 caches) served old chunks after code
+  changes — unregister SW + clear caches when debugging "stale UI" in dev.
+
+### 6. Verification
+- lint: clean. Unit/API: 205/205 pass (z-ai ASR cloud suites skipped per user).
+- Browser (agent-browser): 0 console errors, 0 page errors. Word counter, simple
+  mode (3-col, tools hidden, SOS kept), colorblind class, text scale 115% → 18px,
+  screen-reader skip link + live region, portfolio PDF, emergency QR cards PDF,
+  emergency deep-link overlay (name/blood/allergy/call), AR print class flow —
+  all verified. VLM screenshot reviews: layout clean, call button contrast fixed
+  (white pill label).
+
+### 7. Deploy (this session)
+- GitHub: session-9 commit (a11y + portfolio + resolver + fonts).
+- Vercel: manual CLI redeploy (no git link; .vercel/project.json method).
+- Fly.io: agent token refresh + fly deploy --remote-only --ha=false (Dockerfile.fly
+  unchanged — python baked in image; resolver is sandbox-side extra safety).

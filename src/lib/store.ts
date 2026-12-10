@@ -44,6 +44,18 @@ export interface A11yPrefs {
   highContrast: boolean;
   reducedMotion: boolean;
   gridDensity: string; // auto | 3 | 4 | 5 | 6 | 8
+  // very simplified child UI (big tiles, fewer controls)
+  simpleMode: boolean;
+  // extra spoken/verbose announcements for screen-reader users
+  screenReader: boolean;
+  // descriptive alt text on pictograms
+  altText: boolean;
+  // text size multiplier 0.85 – 1.5
+  textScale: number;
+  // whole-UI zoom 0.9 – 1.25
+  uiZoom: number;
+  // colorblind filter: none | protanopia | deuteranopia | tritanopia
+  colorBlind: "none" | "protanopia" | "deuteranopia" | "tritanopia";
 }
 
 interface AytuState {
@@ -150,6 +162,17 @@ const speedOf = (p: ProfileDTO | null): number => p?.speed ?? 1;
 const voiceOf = (p: ProfileDTO | null): string | undefined => p?.voiceId || undefined;
 const customUrlOf = (p: ProfileDTO | null): string | undefined => p?.customTtsUrl || undefined;
 
+// profile rows carry extra a11y columns beyond the typed ProfileDTO subset
+function pFields(p: ProfileDTO | null): Record<string, unknown> | null {
+  return p as unknown as Record<string, unknown> | null;
+}
+const COLOR_BLIND_MODES = ["none", "protanopia", "deuteranopia", "tritanopia"];
+function clampScale(v: unknown, fallback: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(1.5, Math.max(0.85, n));
+}
+
 function trackEvent(type: string, payload: { symbolId?: string; text?: string }, lang: Lang) {
   fetch("/api/usage", {
     method: "POST",
@@ -183,7 +206,17 @@ export const useAytu = create<AytuState>((set, get) => ({
   sosOpen: false,
   lastSpoken: null,
   celebration: null,
-  a11y: { highContrast: false, reducedMotion: false, gridDensity: "auto" },
+  a11y: {
+    highContrast: false,
+    reducedMotion: false,
+    gridDensity: "auto",
+    simpleMode: false,
+    screenReader: false,
+    altText: true,
+    textScale: 1,
+    uiZoom: 1,
+    colorBlind: "none",
+  },
 
   cardPlayer: null,
 
@@ -215,9 +248,17 @@ export const useAytu = create<AytuState>((set, get) => ({
         voicesInfo: { localServiceUp: voi.localServiceUp ?? false },
         lang: (profile?.language as Lang) || "kk",
         a11y: {
-          highContrast: (profile as unknown as { highContrast?: boolean })?.highContrast ?? false,
-          reducedMotion: (profile as unknown as { reducedMotion?: boolean })?.reducedMotion ?? false,
-          gridDensity: (profile as unknown as { gridDensity?: string })?.gridDensity ?? "auto",
+          highContrast: (pFields(profile)?.highContrast as boolean) ?? false,
+          reducedMotion: (pFields(profile)?.reducedMotion as boolean) ?? false,
+          gridDensity: (pFields(profile)?.gridDensity as string) ?? "auto",
+          simpleMode: (pFields(profile)?.simpleMode as boolean) ?? false,
+          screenReader: (pFields(profile)?.screenReader as boolean) ?? false,
+          altText: (pFields(profile)?.altText as boolean) ?? true,
+          textScale: clampScale(pFields(profile)?.textScale, 1),
+          uiZoom: clampScale(pFields(profile)?.uiZoom, 1),
+          colorBlind: (COLOR_BLIND_MODES.includes(String(pFields(profile)?.colorBlind))
+            ? pFields(profile)?.colorBlind
+            : "none") as A11yPrefs["colorBlind"],
         },
         loadedAt: Date.now(),
       });
@@ -543,6 +584,12 @@ export const useAytu = create<AytuState>((set, get) => ({
           highContrast: a11y.highContrast,
           reducedMotion: a11y.reducedMotion,
           gridDensity: a11y.gridDensity,
+          simpleMode: a11y.simpleMode,
+          screenReader: a11y.screenReader,
+          altText: a11y.altText,
+          textScale: a11y.textScale,
+          uiZoom: a11y.uiZoom,
+          colorBlind: a11y.colorBlind,
         }),
       });
     } catch {
@@ -560,9 +607,20 @@ export const useAytu = create<AytuState>((set, get) => ({
     try {
       const res = await fetch("/api/usage/stats");
       const data = await res.json();
-      const total: number = data.stats?.total ?? 0;
+      // wordsTotal counts WORD TAPS ONLY (type === "word") so phrases,
+      // keyboard input and old test events can never inflate the counter.
+      const total: number = data.stats?.wordsTotal ?? 0;
       const key = "aytu-celebrated";
-      const celebrated = Number(typeof window !== "undefined" ? window.localStorage.getItem(key) : 0) || 0;
+      const raw = typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+      const celebrated = Number(raw) || 0;
+      if (raw === null) {
+        // First ever check on this device: historical words (from earlier
+        // sessions / QA runs) must NOT trigger a retroactive celebration.
+        // Silently mark every already-reached milestone as celebrated.
+        const passed = [10, 25, 50, 100].filter((m) => total >= m).pop() ?? 0;
+        if (typeof window !== "undefined") window.localStorage.setItem(key, String(passed));
+        return;
+      }
       for (const m of [10, 25, 50, 100]) {
         if (total >= m && celebrated < m) {
           if (typeof window !== "undefined") window.localStorage.setItem(key, String(m));

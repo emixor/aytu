@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Self-hosted Nunito (see src/app/fonts.css) — offline-first, no Google fetch */
+:root {
+  --font-nunito: "Nunito";
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -213,14 +218,15 @@
    AR card print styles — A6 landscape cards, 2x4 per A4 sheet
 --------------------------------------------------------------------------- */
 @media print {
-  body * {
+  /* every print scope hides the app chrome; only its own target stays visible */
+  body.aytu-printing-ar * {
     visibility: hidden;
   }
-  .print-area,
-  .print-area * {
+  body.aytu-printing-ar .print-area,
+  body.aytu-printing-ar .print-area * {
     visibility: visible;
   }
-  .print-area {
+  body.aytu-printing-ar .print-area {
     position: absolute;
     inset: 0;
     display: grid !important;
@@ -239,16 +245,15 @@
   .no-print {
     display: none !important;
   }
-  @page {
-    size: A4 landscape;
-    margin: 0;
-  }
+  /* @page orientation is injected per-feature by src/lib/print.ts */
 }
 
 /* ---------------------------------------------------------------------------
    AYTU+ accessibility modes
    .aytu-hc  — high contrast (thicker borders, stronger colors, pure b/w text)
    .aytu-rm  — reduced motion (kill animations/pulses globally)
+   .aytu-simple — simplified child UI (handled in components + tweaks below)
+   .aytu-cb-*  — colorblind filters (SVG feColorMatrix defined in page.tsx)
 --------------------------------------------------------------------------- */
 .aytu-hc {
   --background: #ffffff;
@@ -281,6 +286,50 @@
   animation: none !important;
 }
 
+/* Colorblind modes — matrices follow Viénot/Brettel & Chrome DevTools emulation */
+.aytu-cb-protanopia {
+  filter: url(#aytu-cb-protan);
+}
+.aytu-cb-deuteranopia {
+  filter: url(#aytu-cb-deutan);
+}
+.aytu-cb-tritanopia {
+  filter: url(#aytu-cb-tritan);
+}
+
+/* Simplified mode tweaks (components hide chrome; here we enlarge targets) */
+.aytu-simple .symbol-tile {
+  min-height: 120px;
+  border-width: 3px;
+  border-radius: 1.25rem;
+}
+.aytu-simple .symbol-tile img {
+  width: 60%;
+  height: auto;
+  max-height: 88px;
+}
+.aytu-simple .symbol-tile span {
+  font-size: 1rem;
+  font-weight: 900;
+  white-space: normal;
+}
+
+/* Screen-reader helper: visible skip link */
+.aytu-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  padding: 0.75rem 1rem;
+  font-weight: 900;
+  border-radius: 0 0 0.75rem 0;
+}
+.aytu-skip-link:focus {
+  left: 0;
+}
+
 /* ---------------------------------------------------------------------------
    Passport print — print only the passport card
 --------------------------------------------------------------------------- */
@@ -288,5 +337,80 @@
   .aytu-print-only .aytu-print-card,
   .aytu-print-only .aytu-print-card * {
     visibility: visible;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Portfolio print (full A4 sheet) — body.aytu-printing-portfolio
+   Everything hidden except .aytu-portfolio-print
+--------------------------------------------------------------------------- */
+@media print {
+  body.aytu-printing-portfolio * {
+    visibility: hidden;
+  }
+  body.aytu-printing-portfolio .aytu-portfolio-print,
+  body.aytu-printing-portfolio .aytu-portfolio-print * {
+    visibility: visible;
+  }
+  body.aytu-printing-portfolio .aytu-portfolio-print {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    display: block !important;
+  }
+  body.aytu-printing-portfolio {
+    background: #fff !important;
+  }
+  .portfolio-page-break {
+    page-break-before: always;
+    break-before: page;
+  }
+  .portfolio-section {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Emergency QR card print (wallet cards + iron-on badges) —
+   body.aytu-printing-emergency; only .aytu-emergency-print visible
+--------------------------------------------------------------------------- */
+@media print {
+  body.aytu-printing-emergency * {
+    visibility: hidden;
+  }
+  body.aytu-printing-emergency .aytu-emergency-print,
+  body.aytu-printing-emergency .aytu-emergency-print * {
+    visibility: visible;
+  }
+  body.aytu-printing-emergency .aytu-emergency-print {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4mm;
+    padding: 8mm;
+    align-content: start;
+  }
+  body.aytu-printing-emergency {
+    background: #fff !important;
+  }
+  .emergency-wallet-card {
+    width: 85mm;
+    height: 54mm;
+    border: 1px dashed #999;
+    border-radius: 3mm;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .emergency-badge {
+    width: 60mm;
+    height: 60mm;
+    border: 1px dashed #999;
+    border-radius: 3mm;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    grid-column: span 1;
   }
 }

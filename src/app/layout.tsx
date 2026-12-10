@@ -1,15 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Nunito } from "next/font/google";
 import "./globals.css";
+import "./fonts.css";
 import { Toaster } from "@/components/ui/toaster";
 import { ServiceWorkerRegistrar } from "@/components/aytu/ServiceWorkerRegistrar";
 import { ThemeProvider } from "@/components/theme-provider";
-
-const nunito = Nunito({
-  variable: "--font-nunito",
-  subsets: ["latin", "cyrillic", "cyrillic-ext", "latin-ext"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-});
 
 export const metadata: Metadata = {
   title: "AYTU+ — Айту: әр бала сөйлей алады",
@@ -55,7 +49,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="kk" suppressHydrationWarning>
-      <body className={`${nunito.variable} font-sans antialiased bg-background text-foreground`}>
+      <body className="font-sans antialiased bg-background text-foreground">
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
           {children}
           <Toaster />

@@ -20,10 +20,12 @@ export async function GET(req: NextRequest) {
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-  const [total, totalWeek, totalToday, firstEvent, topWords, daily, byType] = await Promise.all([
+  const [total, totalWeek, totalToday, wordsTotal, firstEvent, topWords, daily, byType] = await Promise.all([
     db.usageEvent.count(),
     db.usageEvent.count({ where: { createdAt: { gte: weekAgo } } }),
     db.usageEvent.count({ where: { createdAt: { gte: todayStart } } }),
+    // "Алғашқы 100 сөз" counts WORD taps only — phrases/keyboard/tests must not inflate it
+    db.usageEvent.count({ where: { type: "word" } }),
     db.usageEvent.findFirst({ orderBy: { createdAt: "asc" } }),
     db.usageEvent.groupBy({
       by: ["symbolId"],
@@ -67,6 +69,7 @@ export async function GET(req: NextRequest) {
     ok: true,
     stats: {
       total,
+      wordsTotal,
       totalWeek,
       totalToday,
       activeDays,

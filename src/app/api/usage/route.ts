@@ -5,7 +5,7 @@ import { z } from "zod";
 export const dynamic = "force-dynamic";
 
 const trackSchema = z.object({
-  type: z.enum(["word", "phrase", "quick_phrase", "ar_card", "keyboard"]),
+  type: z.enum(["word", "phrase", "quick_phrase", "ar_card", "keyboard", "replay", "sos"]),
   symbolId: z.string().optional().nullable(),
   text: z.string().max(500).optional(),
   lang: z.enum(["kk", "ru", "uz"]).default("kk"),

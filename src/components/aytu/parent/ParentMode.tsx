@@ -80,6 +80,7 @@ function ActivityChart({ data }: { data: { date: string; count: number }[] }) {
 
 interface Stats {
   total: number;
+  wordsTotal: number;
   totalWeek: number;
   totalToday: number;
   activeDays: number;
@@ -148,7 +149,7 @@ export function ParentMode() {
         <TabsContent value="family">
           <div className="flex flex-col gap-4">
             <FamilyVoice lang={lang} />
-            <MilestoneCard total={stats?.total ?? 0} />
+            <MilestoneCard total={stats?.wordsTotal ?? 0} />
             <PassportCard lang={lang} />
             <A11ySettings lang={lang} />
             <EgovGuide lang={lang} />

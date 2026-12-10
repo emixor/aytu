@@ -141,6 +141,31 @@ model Profile {
   highContrast  Boolean @default(false)
   reducedMotion Boolean @default(false)
   gridDensity   String  @default("auto") // auto | 3 | 4 | 5 | 6 | 8
+  // very simplified child UI (big tiles, fewer controls)
+  simpleMode    Boolean @default(false)
+  // extra spoken/verbose announcements for screen-reader users
+  screenReader  Boolean @default(false)
+  // descriptive alt text on pictograms
+  altText       Boolean @default(true)
+  // text size multiplier 0.85 – 1.5
+  textScale     Float   @default(1.0)
+  // whole-UI zoom 0.9 – 1.25
+  uiZoom        Float   @default(1.0)
+  // colorblind filter: none | protanopia | deuteranopia | tritanopia
+  colorBlind    String  @default("none")
+  // ---- Portfolio: medical & family info (ALL optional, parent-controlled) ----
+  birthDate       String? // free-form: "2018-04-12" or "12.04.2018"
+  bloodType       String?
+  allergies       String?
+  medications     String?
+  medicalNotes    String? // diagnoses / therapy notes — parent decides to fill
+  doctorName      String?
+  doctorPhone     String?
+  homeAddress     String?
+  schoolName      String?
+  parentName      String? // primary parent/guardian
+  parentPhone     String?
+  insuranceNumber String? // medical insurance / IIN (parent decides)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }

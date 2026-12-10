@@ -57,6 +57,8 @@ server.log
 mini-services/aytu-tts/voices/
 mini-services/aytu-tts/cache/
 mini-services/aytu-tts/.venv/
+mini-services/aytu-tts/.venv-fallback/
+mini-services/aytu-tts/runtime/
 mini-services/aytu-tts/.tmp/
 selfhost/voices/
 selfhost/cache/

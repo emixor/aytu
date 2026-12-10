@@ -10,8 +10,11 @@ import { SosBoard } from "@/components/aytu/communicator/SosBoard";
 import { CalmCorner } from "@/components/aytu/communicator/CalmCorner";
 import { Celebration } from "@/components/aytu/Celebration";
 import { CardPlayer } from "@/components/aytu/CardPlayer";
+import { EmergencySheet } from "@/components/aytu/parent/EmergencySheet";
+import { applyPrintScope, type PrintScope } from "@/lib/print";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
 
 // Heavy tabs load lazily (recharts / qrcode / dialogs) — keeps the first
@@ -53,16 +56,32 @@ function TabSkeleton() {
 /**
  * AYTU+ — trilingual AAC communicator (Qoldau Hackathon 2026)
  * Single-route app: Communicator | Parent | AR Cards | TTS Lab | About.
- * Deep links: ?card=..&say=..&lang=.. (AR card scan), ?share=CODE (specialist).
+ * Deep links: ?card=..&say=..&lang=.. (AR card scan), ?share=CODE (specialist),
+ * ?emergency=CODE (public emergency card view — QR scan from child's clothing).
  */
 export default function Home() {
-  const { tab, loading, loadedAt, load, openCardPlayer, a11y } = useAytu();
+  const { tab, loading, loadedAt, load, openCardPlayer, a11y, lang, lastSpoken, selected } = useAytu();
 
   useEffect(() => {
     load();
   }, [load]);
 
-  // deep-link handling (QR scan / share code)
+  // ---- print scope: survive renderer re-navigation via URL hash ----
+  useEffect(() => {
+    const fromHash = (): PrintScope | null => {
+      const h = window.location.hash;
+      if (h === "#print-ar") return "aytu-printing-ar";
+      if (h === "#print-portfolio") return "aytu-printing-portfolio";
+      if (h === "#print-emergency") return "aytu-printing-emergency";
+      return null;
+    };
+    const sync = () => applyPrintScope(fromHash());
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  // deep-link handling (QR scan / share code / emergency)
   useEffect(() => {
     if (!loadedAt) return;
     const params = new URLSearchParams(window.location.search);
@@ -87,18 +106,74 @@ export default function Home() {
     }
   }, [loadedAt, openCardPlayer]);
 
+  // ---- a11y runtime application: text size + UI zoom on <html> ----
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.fontSize = `${Math.round(16 * (a11y.textScale || 1))}px`;
+    root.style.setProperty("--aytu-zoom", String(a11y.uiZoom || 1));
+    // zoom via CSS zoom property (supported Chrome/Edge/Safari 100+, FF 126+)
+    (root.style as CSSStyleDeclaration & { zoom?: string }).zoom = String(a11y.uiZoom || 1);
+  }, [a11y.textScale, a11y.uiZoom]);
+
+  // announce phrase changes for screen-reader users
+  const srAnnouncement = a11y.screenReader
+    ? selected.length
+      ? `${selected.length} · ${selected.map((s) => s.labelKk || s.labelRu || s.labelUz).slice(-3).join(", ")}`
+      : ""
+    : "";
+
   return (
     <div
       className={cn(
         "flex min-h-screen flex-col bg-background",
         a11y.highContrast && "aytu-hc",
-        a11y.reducedMotion && "aytu-rm"
+        a11y.reducedMotion && "aytu-rm",
+        a11y.simpleMode && "aytu-simple",
+        a11y.colorBlind === "protanopia" && "aytu-cb-protanopia",
+        a11y.colorBlind === "deuteranopia" && "aytu-cb-deuteranopia",
+        a11y.colorBlind === "tritanopia" && "aytu-cb-tritanopia"
       )}
     >
+      {/* colorblind emulation filters (Viénot/Brettel matrices, as in DevTools) */}
+      <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden focusable="false">
+        <defs>
+          <filter id="aytu-cb-protan">
+            <feColorMatrix
+              type="matrix"
+              values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"
+            />
+          </filter>
+          <filter id="aytu-cb-deutan">
+            <feColorMatrix
+              type="matrix"
+              values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0"
+            />
+          </filter>
+          <filter id="aytu-cb-tritan">
+            <feColorMatrix
+              type="matrix"
+              values="0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0"
+            />
+          </filter>
+        </defs>
+      </svg>
+
+      {a11y.screenReader && (
+        <a href="#main-content" className="aytu-skip-link">
+          {t(lang, "tabCommunicator")} →
+        </a>
+      )}
+
+      {/* screen-reader live region: announces selections & spoken phrases */}
+      <div aria-live="polite" role="status" className="sr-only">
+        {srAnnouncement}
+        {lastSpoken ? ` → ${lastSpoken.text}` : ""}
+      </div>
+
       <Header />
       <DesktopTabs />
 
-      <main className="flex min-h-0 flex-1 flex-col">
+      <main id="main-content" className="flex min-h-0 flex-1 flex-col">
         {loading && !loadedAt ? (
           <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
             <div className="mb-4 flex gap-2">
@@ -130,6 +205,7 @@ export default function Home() {
       <SosBoard />
       <CalmCorner />
       <Celebration />
+      <EmergencySheet />
     </div>
   );
 }
