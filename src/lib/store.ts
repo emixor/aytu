@@ -231,11 +231,15 @@ export const useAytu = create<AytuState>((set, get) => ({
         fetch("/api/profile"),
         fetch("/api/voices"),
       ]);
-      const sym = await symRes.json();
-      const phr = await phrRes.json();
-      const fav = await favRes.json();
-      const prof = await profRes.json();
-      const voi = await voicesRes.json();
+      // Defensive JSON: one broken endpoint (404 HTML, gateway page, empty
+      // body) must never take down the whole bootstrap — each response
+      // degrades to {} on its own (see the aytu-delta "no cards" incident:
+      // /api/voices 404'd and symbols/phrases/profile never loaded).
+      const sym = await symRes.json().catch(() => ({}));
+      const phr = await phrRes.json().catch(() => ({}));
+      const fav = await favRes.json().catch(() => ({}));
+      const prof = await profRes.json().catch(() => ({}));
+      const voi = await voicesRes.json().catch(() => ({}));
 
       const symbols: SymbolDTO[] = sym.symbols ?? [];
       const profile: ProfileDTO | null = prof.profile ?? null;

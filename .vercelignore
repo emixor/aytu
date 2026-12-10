@@ -1,24 +1,37 @@
 # Vercel upload bundle — keep it small (source only, like the pre-copies deploys).
-# The project-root fallback copies are LOCAL runtime caches, never uploaded:
-voices
-.venv
-.venv-fallback
-runtime
-# local-only artifacts:
-upload
-tool-results
-dev.log
-dev.out.log
-server.log
-NOTES.md
-mini-services/aytu-tts/voices
-mini-services/aytu-tts/cache
-mini-services/aytu-tts/.venv
-mini-services/aytu-tts/.venv-fallback
-mini-services/aytu-tts/runtime
-selfhost/voices
-selfhost/cache
-selfhost/pyvenv
-selfhost/node_modules
-examples
-tests
+#
+# IMPORTANT: every pattern below is ANCHORED to the repo root ("/...").
+# The previous unanchored "voices" pattern also matched
+# src/app/api/voices/ and silently removed the ENTIRE voices API from
+# CLI deploys: /api/voices 404'd, the store bootstrap Promise.all died
+# on the HTML->JSON parse, and the communicator cards never rendered
+# ("no cards" on aytu-delta.vercel.app). Never use bare directory names
+# here — a route folder with the same name will be excluded too.
+#
+# Root runtime caches (local-only, restored via python-resolver / mirror):
+/voices
+/.venv
+/.venv-fallback
+/runtime
+# Local-only artifacts (never uploaded — qoldau-docs & upload hold API keys):
+/upload
+/qoldau-docs
+/tool-results
+/skills
+/download
+/examples
+/tests
+/dev.log
+/dev.out.log
+/server.log
+/NOTES.md
+# Mini-service & selfhost runtime state:
+/mini-services/aytu-tts/voices
+/mini-services/aytu-tts/cache
+/mini-services/aytu-tts/.venv
+/mini-services/aytu-tts/.venv-fallback
+/mini-services/aytu-tts/runtime
+/selfhost/voices
+/selfhost/cache
+/selfhost/pyvenv
+/selfhost/node_modules
