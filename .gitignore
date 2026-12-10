@@ -75,3 +75,6 @@ tool-results/
 scratch*
 *.tsbuildinfo
 .vercel/
+
+# agent session notes — keep local only (removed from repo by owner)
+NOTES.md
