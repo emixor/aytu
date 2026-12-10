@@ -6,6 +6,9 @@
  *
  *  1. CANDIDATE VENVS (2+ paths): project .venv, .venv-fallback (a cloned
  *     backup), pyvenv, /home/z/.venv, AYTU_PYTHON env override.
+ *     PLUS the AYTU project-root copies (additional fallback route, never
+ *     removes the others): /home/z/my-project/.venv (root-level venv clone)
+ *     and /home/z/my-project/runtime/python (root-level portable CPython).
  *  2. PATH SEARCH: python3.13 / 3.12 / 3.11 / 3.10 / python3 / python —
  *     if one can `import piper` use it directly.
  *  3. FILESYSTEM SEARCH: bounded `find` sweep of common install roots for
@@ -22,7 +25,7 @@
  */
 
 import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export interface PythonResolution {
   bin: string;
@@ -31,6 +34,13 @@ export interface PythonResolution {
 
 const HOME = process.env.HOME || "/home/z";
 const ROOT = import.meta.dir;
+
+/** AYTU project root (/home/z/my-project) — hosts the additional fallback
+ *  copies: .venv (root-level venv), runtime/python (portable CPython) and
+ *  voices/ (voice-model mirror). See index.ts for the voices mirror. */
+const PROJECT_ROOT = join(ROOT, "..", "..");
+const PROJECT_VENV_DIR = join(PROJECT_ROOT, ".venv");
+const PROJECT_PORTABLE_DIR = join(PROJECT_ROOT, "runtime", "python");
 
 export const VENV_DIR = join(ROOT, ".venv");
 const VENV_FALLBACK_DIR = join(ROOT, ".venv-fallback");
@@ -41,6 +51,9 @@ const VENV_CANDIDATES = [
   process.env.AYTU_PYTHON || "",
   join(VENV_DIR, "bin/python"),
   join(VENV_FALLBACK_DIR, "bin/python"),
+  // ---- additional fallback route: AYTU project-root copies ----
+  join(PROJECT_VENV_DIR, "bin/python"),
+  join(PROJECT_PORTABLE_DIR, "bin/python3"),
   join(ROOT, "pyvenv/bin/python"),
   join(HOME, ".venv/bin/python"),
   join(HOME, "aytu-venv/bin/python"),
@@ -76,13 +89,20 @@ function sh(cmd: string, timeoutMs = 120_000): { code: number; out: string } {
 }
 
 function checkDeps(bin: string): boolean {
-  const r = Bun.spawnSync({
-    cmd: [bin, "-c", "import piper, onnxruntime, numpy"],
-    stdout: "ignore",
-    stderr: "ignore",
-    timeout: 30_000,
-  });
-  return r.exitCode === 0;
+  // guard: Bun.spawnSync THROWS (ENOENT) on a missing binary — a missing
+  // candidate must mean "no", never a crash of the whole resolver
+  if (!bin || !existsSync(bin)) return false;
+  try {
+    const r = Bun.spawnSync({
+      cmd: [bin, "-c", "import piper, onnxruntime, numpy"],
+      stdout: "ignore",
+      stderr: "ignore",
+      timeout: 30_000,
+    });
+    return r.exitCode === 0;
+  } catch {
+    return false;
+  }
 }
 
 function isExecutable(path: string): boolean {
@@ -173,16 +193,59 @@ async function downloadPortablePython(): Promise<string | null> {
   return null;
 }
 
-/** Background clone .venv → .venv-fallback (fire-and-forget, one-shot). */
+/** Background clone .venv → .venv-fallback (fire-and-forget, one-shot).
+ *  Also refreshes the AYTU project-root copy (/home/z/my-project/.venv)
+ *  whenever a healthy venv exists somewhere else — the root copy is the
+ *  additional fallback route that survives service-directory wipes. */
 function ensureFallbackClone() {
-  if (!existsSync(join(VENV_DIR, "bin/python"))) return;
-  if (existsSync(join(VENV_FALLBACK_DIR, "bin/python"))) return; // already cloned
-  console.log("[python-resolver] cloning .venv → .venv-fallback (background)");
+  if (existsSync(join(VENV_DIR, "bin/python"))) {
+    if (!existsSync(join(VENV_FALLBACK_DIR, "bin/python"))) {
+      console.log("[python-resolver] cloning .venv → .venv-fallback (background)");
+      Bun.spawn({
+        cmd: [
+          "bash",
+          "-lc",
+          `cp -a ${JSON.stringify(VENV_DIR)} ${JSON.stringify(VENV_FALLBACK_DIR + ".tmp")} && mv -f ${JSON.stringify(VENV_FALLBACK_DIR + ".tmp")} ${JSON.stringify(VENV_FALLBACK_DIR)} 2>/dev/null || rm -rf ${JSON.stringify(VENV_FALLBACK_DIR + ".tmp")}`,
+        ],
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+    }
+    ensureProjectRootClone(VENV_DIR);
+    return;
+  }
+  // service .venv is gone — the root-level copy can fast-restore it, or any
+  // other healthy venv (e.g. ~/.venv) can seed the root copy.
+  const donors = [join(PROJECT_VENV_DIR, "bin/python"), join(HOME, ".venv/bin/python")];
+  for (const d of donors) {
+    if (checkDeps(d)) {
+      ensureProjectRootClone(dirname(d));
+      // also restore the service-local .venv from the root copy (fast path,
+      // no pip) — cp preserves the venv layout; the copy is picked up as a
+      // candidate on the NEXT resolve, this resolve already returned the donor.
+      Bun.spawn({
+        cmd: ["bash", "-lc", `cp -a ${JSON.stringify(dirname(d))} ${JSON.stringify(VENV_DIR + ".tmp")} && mv -f ${JSON.stringify(VENV_DIR + ".tmp")} ${JSON.stringify(VENV_DIR)} 2>/dev/null || rm -rf ${JSON.stringify(VENV_DIR + ".tmp")}`],
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      break;
+    }
+  }
+}
+
+/** Clone a healthy venv dir → /home/z/my-project/.venv (one-shot, guarded). */
+function ensureProjectRootClone(src?: string) {
+  if (existsSync(join(PROJECT_VENV_DIR, "bin/python"))) return; // root copy already present
+  const donor = src || VENV_DIR;
+  if (donor === PROJECT_VENV_DIR) return;
+  if (!existsSync(join(donor, "bin/python"))) return;
+  if (!existsSync(join(donor, "pyvenv.cfg"))) return; // only real venvs clone cleanly
+  console.log(`[python-resolver] cloning ${donor} → project-root .venv (background)`);
   Bun.spawn({
     cmd: [
       "bash",
       "-lc",
-      `cp -a ${JSON.stringify(VENV_DIR)} ${JSON.stringify(VENV_FALLBACK_DIR + ".tmp")} && mv -f ${JSON.stringify(VENV_FALLBACK_DIR + ".tmp")} ${JSON.stringify(VENV_FALLBACK_DIR)} 2>/dev/null || rm -rf ${JSON.stringify(VENV_FALLBACK_DIR + ".tmp")}`,
+      `cp -a ${JSON.stringify(donor)} ${JSON.stringify(PROJECT_VENV_DIR + ".tmp")} && mv -f ${JSON.stringify(PROJECT_VENV_DIR + ".tmp")} ${JSON.stringify(PROJECT_VENV_DIR)} 2>/dev/null || rm -rf ${JSON.stringify(PROJECT_VENV_DIR + ".tmp")}`,
     ],
     stdout: "ignore",
     stderr: "ignore",
@@ -233,7 +296,27 @@ export async function resolvePythonDeps(
   console.log(`[python-resolver] base interpreters found: ${baseCandidates.length}`);
 
   // ---- 4. repair the project-local venv with the first base python ----
-  let base = baseCandidates[0] || "";
+  // prefer the AYTU project-root portable copy as venv base (self-contained,
+  // independent of any system interpreter) before system candidates
+  const rootPortableBin = join(PROJECT_PORTABLE_DIR, "bin/python3");
+  const basePool = [rootPortableBin, ...baseCandidates].filter(
+    (b) => b && (b === rootPortableBin ? isExecutable(b) : true)
+  );
+  let base = basePool[0] || "";
+  // ---- 4b. repair-in-place: the root-level venv exists but lost its deps
+  // (partial wipe) — pip straight into it; no new venv needed ----
+  if (existsSync(join(PROJECT_VENV_DIR, "bin/python"))) {
+    const rootBin = join(PROJECT_VENV_DIR, "bin/python");
+    onState?.("installing", rootBin);
+    if (installDeps(rootBin, PROJECT_VENV_DIR) && checkDeps(rootBin)) {
+      console.log(`[python-resolver] ready (root venv repaired): ${rootBin}`);
+      lastResolution = { bin: rootBin, source: "root-venv-repaired" };
+      ensureFallbackClone();
+      onState?.("ready", rootBin);
+      return lastResolution;
+    }
+  }
+
   if (base) {
     onState?.("installing", base);
     sh(`'${base}' -m venv '${VENV_DIR}' 2>/dev/null || '${base}' -m venv --without-pip '${VENV_DIR}'`, 120_000);
@@ -261,6 +344,8 @@ export async function resolvePythonDeps(
   }
 
   // ---- 5. auto-download portable python ----
+  // install it at the AYTU PROJECT ROOT too (/home/z/my-project/runtime/python)
+  // so the root-level copy is the durable fallback for future wipes
   onState?.("downloading");
   const portable = await downloadPortablePython();
   if (portable) {

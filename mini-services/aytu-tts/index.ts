@@ -42,6 +42,8 @@ import {
   unlinkSync,
   rmSync,
   createWriteStream,
+  copyFileSync,
+  linkSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname, dirname as pdirname } from "node:path";
@@ -56,9 +58,75 @@ const TMP_DIR = join(VOICES_DIR, ".tmp");
 const INSTALLED_DIR = join(VOICES_DIR, ".installed");
 const CUSTOM_JSON = join(VOICES_DIR, "custom.json");
 const MANIFEST_PATH = join(__dirname, "voices.json");
+
+// ---------------------------------------------------------------------------
+// Root-level voice-model mirror (/home/z/my-project/voices) — ADDITIONAL
+// fallback route (never replaces the network sources):
+//   mirror-in:  a missing voice is restored from the project-root copy
+//               (sha256-verified, hardlinked when possible) BEFORE any network
+//               download is attempted.
+//   mirror-out: after a successful network download the root copy is
+//               refreshed, so the next wipe restores locally with zero traffic.
+// ---------------------------------------------------------------------------
+const MIRROR_VOICES_DIR = join(__dirname, "..", "..", "voices");
+const mirrorFile = (rel: string) => join(MIRROR_VOICES_DIR, rel);
+
+function sha256File(p: string): string {
+  try {
+    const h = createHash("sha256");
+    h.update(readFileSync(p));
+    return h.digest("hex");
+  } catch {
+    return "";
+  }
+}
+
+/** Place a file from the root mirror into the service voices dir (link when
+ *  possible — one physical copy on disk). Returns true when the mirror hit
+ *  was installed, false when the mirror is missing/invalid for this file. */
+function mirrorIn(rel: string, expectSha: string): boolean {
+  const mp = mirrorFile(rel);
+  if (!existsSync(mp)) return false;
+  try {
+    if (expectSha && sha256File(mp) !== expectSha) return false;
+    const dest = join(VOICES_DIR, rel);
+    mkdirSync(dirname(dest), { recursive: true });
+    try {
+      linkSync(mp, dest); // same-fs hardlink: zero extra disk
+    } catch {
+      copyFileSync(mp, dest);
+    }
+    return existsSync(dest);
+  } catch {
+    return false;
+  }
+}
+
+/** Refresh the root mirror after a verified network download (best-effort). */
+function mirrorOut(rel: string): void {
+  try {
+    const src = join(VOICES_DIR, rel);
+    const mp = mirrorFile(rel);
+    if (!existsSync(src) || existsSync(mp)) return;
+    mkdirSync(dirname(mp), { recursive: true });
+    try {
+      linkSync(src, mp);
+    } catch {
+      copyFileSync(src, mp);
+    }
+  } catch {}
+}
+
+function mirrorCount(): number {
+  let n = 0;
+  for (const v of MANIFEST.voices) for (const f of v.files) if (existsSync(mirrorFile(f.path))) n++;
+  return n;
+}
+
 mkdirSync(CACHE_DIR, { recursive: true });
 mkdirSync(TMP_DIR, { recursive: true });
 mkdirSync(INSTALLED_DIR, { recursive: true });
+mkdirSync(MIRROR_VOICES_DIR, { recursive: true });
 
 // ---------------------------------------------------------------------------
 // Manifest
@@ -515,6 +583,20 @@ async function runDownload(rec: DownloadRecord): Promise<void> {
     rec.status = "downloading";
     let fileDone = false;
     let lastErr: any;
+    // ---- additional fallback route: project-root mirror (/home/z/my-project/voices).
+    // Restore locally (sha256-verified, hardlinked when possible) BEFORE any
+    // network source is attempted — zero traffic on re-provisioned sandboxes.
+    if (mirrorIn(spec.path, spec.sha256 || "")) {
+      file.size = statSync(mirrorFile(spec.path)).size;
+      file.received = file.size;
+      file.status = "done";
+      file.lastSource = "root-mirror (/home/z/my-project/voices)";
+      file.error = undefined;
+      rec.status = "downloading";
+      recompute(rec);
+      console.log(`[aytu-tts] ${rec.voiceId} ${spec.path}: restored from root mirror (no network)`);
+      continue; // this file is finished — next file
+    }
     for (let round = 0; round < MAX_ROUNDS && !fileDone; round++) {
       for (const src of spec.sources) {
         if (rec.cancelRequested) {
@@ -572,6 +654,9 @@ async function runDownload(rec: DownloadRecord): Promise<void> {
   recompute(rec);
 
   if (rec.kind === "manifest" && rec.voiceId) {
+    // refresh the project-root mirror (additional fallback route) so the
+    // next wipe restores this voice with zero network traffic
+    for (const s of rec.spec) mirrorOut(s.path);
     // install marker for verified state reporting
     try {
       writeFileSync(
@@ -887,6 +972,8 @@ const server = Bun.serve({
           python: pythonBin || undefined,
           manifestVoices: MANIFEST.voices.length,
           installedVoices: MANIFEST.voices.filter((v) => voiceInstallState(v.id).status === "installed").length,
+          mirrorVoices: mirrorCount(),
+          mirrorDir: MIRROR_VOICES_DIR,
           customVoices: customVoices.size,
           activeDownload: dlActive ? publicDl(dlActive) : null,
           queuedDownloads: dlQueue.length,
@@ -1159,6 +1246,7 @@ function corsHeaders(): Record<string, string> {
 
 console.log(`[aytu-tts] listening on http://localhost:${PORT}`);
 console.log(`[aytu-tts] voices dir: ${VOICES_DIR} (manifest: ${MANIFEST.voices.length} voices)`);
+console.log(`[aytu-tts] root mirror: ${MIRROR_VOICES_DIR} (${mirrorCount()} manifest files present — additional fallback route)`);
 
 // boot sequence: resolve python deps (auto-repair), then warm the worker
 ensureDeps().then(() => {

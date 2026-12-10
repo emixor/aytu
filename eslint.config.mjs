@@ -44,7 +44,28 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "no-useless-escape": "off",
   },
 }, {
-  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills"]
+  ignores: [
+    "node_modules/**",
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    "examples/**",
+    "skills",
+    // AYTU+ local runtime copies (python bundle, venvs, voice models)
+    "runtime/**",
+    ".venv/**",
+    ".venv-fallback/**",
+    "voices/**",
+    "mini-services/aytu-tts/.venv/**",
+    "mini-services/aytu-tts/.venv-fallback/**",
+    "mini-services/aytu-tts/runtime/**",
+    "mini-services/aytu-tts/voices/**",
+    "selfhost/pyvenv/**",
+    "selfhost/voices/**",
+    "selfhost/node_modules/**",
+    "tool-results/**",
+  ]
 }];
 
 export default eslintConfig;

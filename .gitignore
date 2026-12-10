@@ -64,6 +64,12 @@ selfhost/voices/
 selfhost/cache/
 selfhost/node_modules/
 selfhost/pyvenv/
+# AYTU+ project-root fallback copies (local runtime cache — restored via
+# python-resolver mirror-in/out, never committed: ~800MB of models + python)
+/.venv/
+/.venv-fallback/
+/runtime/
+/voices/
 tts-voices/
 tts-test/
 qoldau-docs/
